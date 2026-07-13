@@ -49,6 +49,9 @@ import LeaderAlertsZone from "./LeaderAlertsZone";
 import LeaderTeamZone from "./LeaderTeamZone";
 import LeaderActivityZone from "./LeaderActivityZone";
 import LeaderMetricsZone from "./LeaderMetricsZone";
+import LeaderTodayZone from "./LeaderTodayZone";
+import LeaderTasksZone from "./LeaderTasksZone";
+import LeaderNotificationsZone from "./LeaderNotificationsZone";
 
 interface LeaderDashboardProps {
   tasks: Task[];
@@ -1157,39 +1160,25 @@ export default function LeaderDashboard({
   ];
 
   return (
-    <div className="space-y-6 font-sans">
-      {/* Top statistics and sync section */}
-      <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+    <div className="space-y-6 font-sans p-4">
+      {/* Top compact workspace zone */}
+      <div className="bg-gray-900 border border-gray-800 rounded-2xl px-4 py-2 flex items-center justify-between gap-4 h-[105px] flex-shrink-0">
+        <div className="flex items-center gap-3">
           <img 
             src={isGitLab ? `https://gitlab.com/${gitOwner || 'gitlab'}.png` : `https://github.com/${gitOwner || 'github'}.png`} 
             alt="Líder de Proyecto" 
-            className="w-14 h-14 rounded-full border-2 border-indigo-500/80 object-cover bg-gray-950 flex-shrink-0 shadow-lg shadow-indigo-550/10"
+            className="w-10 h-10 rounded-full border border-indigo-500/80 object-cover bg-gray-950 flex-shrink-0"
             referrerPolicy="no-referrer"
             onError={(e) => {
               e.currentTarget.src = `https://api.dicebear.com/7.x/bottts/svg?seed=${gitOwner || 'leader'}`;
             }}
           />
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-950 text-indigo-400 border border-indigo-900/50 uppercase tracking-wide font-mono">
-                Líder de Proyecto
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-indigo-950 text-indigo-400 border border-indigo-900/40">
-                CONEXIÓN REAL
-              </span>
-            </div>
-            <h2 className="text-lg font-bold text-white tracking-tight leading-snug">@{gitOwner || "Líder"}</h2>
-            <div className="text-xs text-gray-400 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="flex items-center gap-1">
-                <GitFork className="w-3.5 h-3.5 text-gray-500" /> Repo: 
-                <strong className="text-indigo-300 font-mono">{activeProject?.repository || "Ninguno"}</strong>
-              </span>
+          <div className="flex flex-col">
+            <h2 className="text-sm font-bold text-white tracking-tight">@{gitOwner || "Líder"}</h2>
+            <div className="text-[10px] text-gray-400 flex items-center gap-2">
+              <span className="flex items-center gap-1">Repo: <strong className="text-indigo-300 font-mono">{activeProject?.repository || "N/A"}</strong></span>
               <span className="text-gray-600">•</span>
-              <span className="flex items-center gap-1">
-                <CheckSquare className="w-3.5 h-3.5 text-gray-500" /> Trello: 
-                <strong className="text-indigo-300 font-mono">{activeProject?.trelloBoard || "Ninguno"}</strong>
-              </span>
+              <span className="flex items-center gap-1">Trello: <strong className="text-indigo-300 font-mono">{activeProject?.trelloBoard || "N/A"}</strong></span>
             </div>
           </div>
         </div>
@@ -1197,16 +1186,14 @@ export default function LeaderDashboard({
         <button
           onClick={handleSyncTrello}
           disabled={syncing}
-          className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-4 py-2 rounded-xl flex items-center gap-2 transition duration-200 disabled:bg-gray-800 disabled:text-gray-500 shadow-md shadow-indigo-600/10 cursor-pointer"
+          className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-2 transition duration-200 disabled:bg-gray-800 shadow-sm"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-          Sincronizar Tablero Trello
+          Sincronizar
         </button>
       </div>
 
-      {/* ==========================================
-          COMMAND CENTER ZONE TABS SELECTOR
-          ========================================== */}
+      {/* Command Center Tabs */}
       <div className="bg-gray-900 border border-gray-800/60 rounded-2xl p-2 flex flex-wrap gap-1 shadow-lg shadow-black/10">
         {[
           { id: "resumen", label: "Resumen Ejecutivo", icon: <Layout className="w-4 h-4 text-indigo-400" /> },
@@ -1232,6 +1219,44 @@ export default function LeaderDashboard({
           );
         })}
       </div>
+
+      {/* Main Content Layout */}
+      <div className="flex gap-10">
+        {/* Left Sidebar */}
+        <aside className="w-64 flex-shrink-0 space-y-4">
+          {/* Notifications Zone */}
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] overflow-y-auto">
+            <LeaderNotificationsZone tasks={tasks} messages={messages} />
+          </div>
+          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Bugs]</div>
+          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Bloqueos]</div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="flex-1 space-y-4">
+          {/* Tasks Zone */}
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] overflow-y-auto">
+            <LeaderTasksZone tasks={tasks} />
+          </div>
+          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Terminal]</div>
+          <LeaderActivityZone logs={logs} messages={messages} logSearchQuery={logSearchQuery} setLogSearchQuery={setLogSearchQuery} />
+        </main>
+
+        {/* Right Sidebar */}
+        <aside className="w-64 flex-shrink-0 space-y-4">
+          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[IA Assistant]</div>
+          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Git Panel]</div>
+          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Pull Requests]</div>
+        </aside>
+      </div>
+
+      {/* Bottom Zone */}
+      <div className="grid grid-cols-3 gap-6">
+        <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Logs]</div>
+        <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Consola]</div>
+        <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Productividad]</div>
+      </div>
+
 
       {/* Notifications banner */}
       {statusMessage && (

@@ -19,6 +19,8 @@ const execAsync = promisify(exec);
 dotenv.config();
 
 let ai: GoogleGenAI | null = null;
+const aiCache = new Map<string, { response: any, timestamp: number }>();
+const CACHE_TTL_MS = 1000 * 60 * 60; // 1 hour
 
 function getGeminiClient(): GoogleGenAI | null {
   if (!ai && process.env.GEMINI_API_KEY) {
@@ -38,30 +40,44 @@ async function generateContentWithRetry(params: {
   model: string;
   contents: any;
   config?: any;
-}, retries = 3, delayMs = 500): Promise<any> {
+}, retries = 5, delayMs = 2000): Promise<any> {
   const client = getGeminiClient();
   if (!client) throw new Error("Gemini API Client not initialized");
+  
+  let currentDelayMs = delayMs;
   
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
       return await client.models.generateContent(params);
     } catch (error: any) {
+      const retryInfo = error?.details?.find((d: any) => d['@type'] === 'type.googleapis.com/google.rpc.RetryInfo');
+      const retryDelay = retryInfo ? parseInt(retryInfo.retryDelay.replace('s', '')) : null;
+      
+      const isQuotaExceeded = error?.status === 'RESOURCE_EXHAUSTED' || error?.code === 429;
+      
       const isTransient = 
-        error?.message?.includes("503") || 
-        error?.message?.includes("UNAVAILABLE") || 
-        error?.message?.includes("high demand") ||
-        error?.message?.includes("429") ||
-        error?.message?.includes("Too Many Requests");
+        !isQuotaExceeded && (
+          error?.message?.includes("503") || 
+          error?.message?.includes("UNAVAILABLE") || 
+          error?.message?.includes("high demand")
+        );
         
+      if (isQuotaExceeded) {
+         console.error(`🛑 [Gemini API] Quota exceeded. Please wait ${retryDelay || 'a while'} seconds.`);
+         throw new Error("Gemini API Quota exceeded. Please try again in a few minutes.");
+      }
+
       if (isTransient && attempt < retries) {
-        console.warn(`⚠️ [Gemini API] Transient error (attempt ${attempt}/${retries}). Retrying in ${delayMs}ms... Error: ${error?.message || error}`);
-        await new Promise(resolve => setTimeout(resolve, delayMs));
-        delayMs *= 2; // exponential backoff
+        const backoff = retryDelay ? (retryDelay * 1000) + 1000 : currentDelayMs;
+        console.warn(`⚠️ [Gemini API] Transient error (attempt ${attempt}/${retries}). Retrying in ${backoff}ms... Error: ${error?.message || 'Unknown error'}`);
+        await new Promise(resolve => setTimeout(resolve, backoff));
+        if (!retryDelay) currentDelayMs *= 3; // more aggressive backoff
         continue;
       }
       throw error;
     }
   }
+  throw new Error("Max retries exceeded");
 }
 
 import { InMemoryUserRepository } from "./server/repositories/UserRepository";
@@ -625,6 +641,12 @@ async function generateSlackReply(userMessage: string, channel: string): Promise
 
   const client = getGeminiClient();
   if (client) {
+    const cacheKey = `slack-reply-${channel}-${userMessage}`;
+    const cached = aiCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+      return cached.response;
+    }
+
     try {
       const prompt = `Actúa como un desarrollador de software profesional e interactúa con el líder de proyecto.
 Mensaje del Líder (en el canal ${channel}): "${userMessage}"
@@ -636,16 +658,18 @@ Responde estrictamente en texto plano y directo. No uses formato JSON ni comilla
       const response = await generateContentWithRetry({
         model: "gemini-3.5-flash",
         contents: prompt,
-      });
+      }, 5);
 
       const responseText = response.text?.trim();
       if (responseText) {
-        return {
+        const reply = {
           senderId: dev.id,
           senderName: dev.name,
           senderAvatarUrl: dev.avatarUrl,
           text: responseText
         };
+        aiCache.set(cacheKey, { response: reply, timestamp: Date.now() });
+        return reply;
       }
     } catch (e: any) {
       console.warn("⚠️ [Gemini API] Slack reply warning, falling back:", e?.message || e);
@@ -693,6 +717,12 @@ async function generateLeaderReply(userMessage: string, channel: string, develop
 
   const client = getGeminiClient();
   if (client) {
+    const cacheKey = `leader-reply-${channel}-${userMessage}`;
+    const cached = aiCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+      return cached.response;
+    }
+
     try {
       const prompt = `Actúa como el Líder de Proyecto / Director Técnico de un equipo de desarrollo de software profesional e interactúa con un desarrollador del equipo.
 Desarrollador que te habla: "${developerName}"
@@ -705,16 +735,18 @@ Responde estrictamente en texto plano y directo. No uses formato JSON ni comilla
       const response = await generateContentWithRetry({
         model: "gemini-3.5-flash",
         contents: prompt,
-      });
+      }, 5);
 
       const responseText = response.text?.trim();
       if (responseText) {
-        return {
+        const reply = {
           senderId: "leader",
           senderName: `${leaderName} (${leaderSlack})`,
           senderAvatarUrl: leaderAvatar,
           text: responseText
         };
+        aiCache.set(cacheKey, { response: reply, timestamp: Date.now() });
+        return reply;
       }
     } catch (e: any) {
       console.warn("⚠️ [Gemini API] Leader reply warning, falling back:", e?.message || e);

@@ -112,8 +112,8 @@ ${text}
     }
   } catch (error: any) {
     const errorMsg = error?.message || "";
-    console.warn("⚠️ [EmailService] Real email transmission via SMTP was skipped or failed. Falling back gracefully to audit log storage.");
-    console.warn("SMTP Connection Warning:", errorMsg);
+    console.log("ℹ️ [EmailService] Real email transmission via SMTP was skipped or failed. Falling back gracefully to audit log storage.");
+    console.log("SMTP Connection Warning:", errorMsg);
     
     if (errorMsg.includes("Invalid login") || errorMsg.includes("535") || errorMsg.includes("Username and Password not accepted") || errorMsg.includes("credential")) {
       console.warn(`
