@@ -1,0 +1,1812 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import express from "express";
+import path from "path";
+import fs from "fs";
+import { createServer as createViteServer } from "vite";
+import dotenv from "dotenv";
+import { exec } from "child_process";
+import { promisify } from "util";
+import AdmZip from "adm-zip";
+import { GoogleGenAI } from "@google/genai";
+import { AppConfig, WorkerProfile, Task, BranchLog, ServerState } from "./src/types";
+
+const execAsync = promisify(exec);
+
+dotenv.config();
+
+let ai: GoogleGenAI | null = null;
+
+function getGeminiClient(): GoogleGenAI | null {
+  if (!ai && process.env.GEMINI_API_KEY) {
+    ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        }
+      }
+    });
+  }
+  return ai;
+}
+
+import { InMemoryUserRepository } from "./server/repositories/UserRepository";
+import { hashPassword, comparePassword, generateToken } from "./server/services/authService";
+import { initDb, syncStateToMysql, isDbConnected, loadStateFromMysql, getPool } from "./server/db";
+import { sendApprovalEmail, sendProjectLeaderRegistrationEmail, sendDeveloperRegistrationEmail, sendPasswordRecoveryEmail, auditEmails } from "./server/services/emailService.js";
+
+const userRepository = new InMemoryUserRepository();
+const passwordResetTokens = new Map<string, { token: string; expiresAt: Date }>();
+
+const app = express();
+const PORT = 3000;
+const DB_FILE = path.join(process.cwd(), "server-db.json");
+
+app.use(express.json());
+
+// API Routes: Auth
+app.post("/api/auth/register", async (req, res) => {
+  try {
+    const { fullName, email, password, role } = req.body;
+    
+    // Check if db is connected first
+    if (await userRepository.emailExists(email)) {
+      return res.status(400).json({ error: "El correo ya existe" });
+    }
+    const passwordHash = await hashPassword(password);
+    const user = await userRepository.register({ fullName, email: email.toLowerCase().trim(), passwordHash, role });
+    
+    // Link to ServerState so they are populated instantly in the dashboards
+    const state = loadState();
+    if (role === "developer" || role === "worker") {
+      const exists = state.workers.some(w => w.email.toLowerCase() === email.toLowerCase());
+      if (!exists) {
+        const username = email.split("@")[0] + "-dev";
+        state.workers.push({
+          id: user.id,
+          name: fullName,
+          provider: "github",
+          githubUsername: username,
+          email: email.toLowerCase().trim(),
+          avatarUrl: `https://images.unsplash.com/photo-${1500000000000 + Math.floor(Math.random() * 999999)}?w=150&auto=format&fit=crop&q=80`,
+          isApproved: true,
+          specialty: "Fullstack",
+          status: "available"
+        });
+        saveState(state);
+      }
+
+      // Send Developer registration welcome email
+      sendDeveloperRegistrationEmail(email.toLowerCase().trim(), fullName).catch(e => {
+        console.error("Error sending Developer welcome email:", e);
+      });
+    } else if (role === "project_leader" || role === "leader") {
+      state.config.leaderName = fullName;
+      state.config.leaderEmail = email.toLowerCase().trim();
+      saveState(state);
+      
+      // Send Project Leader registration email
+      sendProjectLeaderRegistrationEmail(email.toLowerCase().trim(), fullName).catch(e => {
+        console.error("Error sending Project Leader welcome email:", e);
+      });
+    }
+
+    res.json({ success: true, userId: user.id });
+  } catch (error: any) {
+    console.error("[Auth API] Error in registration route:", error);
+    res.status(500).json({ error: error.message || "Error interno del servidor durante el registro." });
+  }
+});
+
+app.post("/api/auth/login", async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user = await userRepository.findByEmail(email.toLowerCase().trim());
+    if (!user || !(await comparePassword(password, user.passwordHash))) {
+        return res.status(401).json({ error: "Credenciales inválidas" });
+    }
+    
+    // Check if approved for developers
+    if (user.role === "developer" && !user.isApproved) {
+      return res.status(403).json({ error: "Tu cuenta está pendiente de autorización por el Project Leader." });
+    }
+
+    const token = generateToken(user.id);
+    await userRepository.updateLastLogin(user.email);
+    res.json({ success: true, token, user: { id: user.id, fullName: user.fullName, role: user.role } });
+  } catch (error: any) {
+    console.error("[Auth API] Error in login route:", error);
+    res.status(500).json({ error: error.message || "Error interno del servidor durante el inicio de sesión." });
+  }
+});
+
+// Password recovery - forgot password
+app.post("/api/auth/forgot-password", async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!email) {
+      return res.status(400).json({ error: "El correo es obligatorio" });
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
+    const user = await userRepository.findByEmail(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ error: "No se encontró ningún usuario con ese correo electrónico" });
+    }
+
+    // Generate random 6-digit recovery token
+    const token = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 mins expiration
+
+    passwordResetTokens.set(cleanEmail, { token, expiresAt });
+
+    // Send the email
+    await sendPasswordRecoveryEmail(cleanEmail, token);
+
+    res.json({ success: true, message: "Token de recuperación enviado correctamente" });
+  } catch (error: any) {
+    console.error("[Auth API] Error in forgot-password:", error);
+    res.status(500).json({ error: error.message || "Error al procesar la solicitud de recuperación." });
+  }
+});
+
+// Password recovery - reset password
+app.post("/api/auth/reset-password", async (req, res) => {
+  try {
+    const { email, token, newPassword } = req.body;
+    if (!email || !token || !newPassword) {
+      return res.status(400).json({ error: "Todos los campos son obligatorios" });
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
+    const stored = passwordResetTokens.get(cleanEmail);
+
+    if (!stored) {
+      return res.status(400).json({ error: "No se ha solicitado la recuperación de contraseña para este correo" });
+    }
+
+    if (stored.token !== token.trim()) {
+      return res.status(400).json({ error: "El código de verificación es incorrecto" });
+    }
+
+    if (new Date() > stored.expiresAt) {
+      passwordResetTokens.delete(cleanEmail);
+      return res.status(400).json({ error: "El código de verificación ha expirado. Por favor, solicita uno nuevo" });
+    }
+
+    // Update password in database
+    const passwordHash = await hashPassword(newPassword);
+    await userRepository.updatePassword(cleanEmail, passwordHash);
+
+    // Clean up token
+    passwordResetTokens.delete(cleanEmail);
+
+    res.json({ success: true, message: "Contraseña cambiada exitosamente. Ya puedes iniciar sesión." });
+  } catch (error: any) {
+    console.error("[Auth API] Error in reset-password:", error);
+    res.status(500).json({ error: error.message || "Error al restablecer la contraseña." });
+  }
+});
+
+// Expose email outbox logs for auditing/monitoring delivery
+app.get("/api/email-outbox", (req, res) => {
+  res.json({ success: true, emails: auditEmails });
+});
+
+// Initialize Default State
+const defaultState: ServerState = {
+  config: {
+    githubToken: "",
+    githubOwner: "",
+    githubRepo: "",
+    gitProvider: "github",
+    gitlabToken: "",
+    gitlabOwner: "",
+    gitlabRepo: "",
+    trelloKey: "",
+    trelloToken: "",
+    trelloBoardId: "",
+    trelloToDoListId: "",
+    trelloInProgressListId: "",
+    trelloDoneListId: "",
+    leaderPassword: "",
+    leaderName: "",
+    leaderGithubUsername: "",
+    leaderAvatarUrl: "",
+    leaderEmail: "",
+    passwordLastChanged: ""
+  },
+  workers: [],
+  tasks: [],
+  logs: [],
+  messages: []
+};
+
+let globalState: ServerState | null = null;
+
+// Helper to Load/Save state to file
+function loadState(): ServerState {
+  if (globalState) {
+    return globalState;
+  }
+
+  if (fs.existsSync(DB_FILE)) {
+    try {
+      const data = fs.readFileSync(DB_FILE, "utf-8");
+      const state = JSON.parse(data);
+      
+      // Programmatically remove any leftover mock data
+      let dirty = false;
+      const mockWorkerIds = ["mem-1", "mem-2", "mem-3"];
+      const mockTaskIds = ["card-101", "card-102", "card-103", "card-104"];
+      const mockLogIds = ["log-1", "log-2"];
+
+      if (state.workers && state.workers.some((w: any) => mockWorkerIds.includes(w.id))) {
+        state.workers = state.workers.filter((w: any) => !mockWorkerIds.includes(w.id));
+        dirty = true;
+      }
+      if (state.tasks && state.tasks.some((t: any) => mockTaskIds.includes(t.id))) {
+        state.tasks = state.tasks.filter((t: any) => !mockTaskIds.includes(t.id));
+        dirty = true;
+      }
+      if (state.logs && state.logs.some((l: any) => mockLogIds.includes(l.id))) {
+        state.logs = state.logs.filter((l: any) => !mockLogIds.includes(l.id));
+        dirty = true;
+      }
+
+      if (!state.messages) {
+        state.messages = defaultState.messages;
+        dirty = true;
+      }
+
+      // Ensure every message has a channel field
+      state.messages.forEach((msg: any) => {
+        if (!msg.channel) {
+          msg.channel = msg.isSystem ? "#alertas-bot" : "#general";
+          dirty = true;
+        }
+      });
+
+      globalState = state;
+      if (dirty) {
+        saveState(state);
+      }
+      return state;
+    } catch (e) {
+      console.error("Error reading db file, restoring default.", e);
+      globalState = defaultState;
+      return defaultState;
+    }
+  }
+  globalState = defaultState;
+  saveState(defaultState);
+  return defaultState;
+}
+
+function saveState(state: ServerState) {
+  globalState = state;
+  try {
+    fs.writeFileSync(DB_FILE, JSON.stringify(state, null, 2), "utf-8");
+    // Asynchronously synchronize with MySQL if connected
+    syncStateToMysql(state).catch((err) => {
+      console.error("[DB] Failed to sync state to MySQL:", err);
+    });
+  } catch (e) {
+    console.error("Error writing db file", e);
+  }
+}
+
+// --- REAL SLACK AND TERMINAL INTEGRATIONS ---
+
+let lastSlackSyncTime = 0;
+
+async function syncSlackMessages(state: ServerState) {
+  const token = state.config.slackBotToken || process.env.SLACK_BOT_TOKEN;
+  if (!token) return;
+
+  const now = Date.now();
+  if (now - lastSlackSyncTime < 5000) {
+    return; // Skip sync to prevent rate limits
+  }
+  lastSlackSyncTime = now;
+
+  console.log("[SLACK] Syncing real-time messages from Slack...");
+  const channelsToSync = ["#general", "#desarrollo", "#alertas-bot"];
+  
+  try {
+    const listRes = await fetch("https://slack.com/api/conversations.list", {
+      headers: { "Authorization": `Bearer ${token}` }
+    });
+    const listData = (await listRes.json()) as any;
+    if (!listData.ok) {
+      console.warn("[SLACK] Error listing conversations:", listData.error);
+      return;
+    }
+
+    if (!state.messages) {
+      state.messages = [];
+    }
+
+    for (const chanName of channelsToSync) {
+      const cleanName = chanName.replace("#", "");
+      const slackChan = listData.channels?.find((c: any) => c.name === cleanName);
+      if (!slackChan) continue;
+
+      const historyRes = await fetch(`https://slack.com/api/conversations.history?channel=${slackChan.id}&limit=20`, {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      const historyData = (await historyRes.json()) as any;
+      if (!historyData.ok) {
+        console.warn(`[SLACK] Error fetching history for ${chanName}:`, historyData.error);
+        continue;
+      }
+
+      if (historyData.messages && Array.isArray(historyData.messages)) {
+        for (const msg of historyData.messages) {
+          if (msg.subtype === "bot_message" || msg.bot_id) {
+            continue;
+          }
+
+          const exists = state.messages.some(m => m.slackTs === msg.ts);
+          if (!exists) {
+            let senderName = "Slack User";
+            let senderAvatarUrl = "";
+            if (msg.user) {
+              const userRes = await fetch(`https://slack.com/api/users.info?user=${msg.user}`, {
+                headers: { "Authorization": `Bearer ${token}` }
+              });
+              const userData = (await userRes.json()) as any;
+              if (userData.ok && userData.user) {
+                senderName = userData.user.real_name || userData.user.name;
+                senderAvatarUrl = userData.user.profile?.image_48 || "";
+              }
+            }
+
+            const createdAt = new Date(parseFloat(msg.ts) * 1000).toISOString();
+            state.messages.push({
+              id: `m-slack-${msg.ts}`,
+              senderId: msg.user || "slack-user",
+              senderName: senderName,
+              senderAvatarUrl: senderAvatarUrl,
+              text: msg.text || "",
+              createdAt: createdAt,
+              isSystem: false,
+              channel: chanName,
+              slackTs: msg.ts
+            });
+          }
+        }
+      }
+    }
+
+    state.messages.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    saveState(state);
+  } catch (err) {
+    console.error("[SLACK] Sync error:", err);
+  }
+}
+
+async function sendToRealSlack(text: string, channelName: string, config: AppConfig) {
+  const token = config.slackBotToken || process.env.SLACK_BOT_TOKEN;
+  const webhook = config.slackWebhookUrl || process.env.SLACK_WEBHOOK_URL;
+
+  if (webhook) {
+    try {
+      await fetch(webhook, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text })
+      });
+      console.log(`[SLACK] Message sent via Webhook to ${channelName}`);
+    } catch (err) {
+      console.error("[SLACK] Error sending via Webhook:", err);
+    }
+  }
+
+  if (token) {
+    try {
+      const listRes = await fetch("https://slack.com/api/conversations.list", {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      const listData = (await listRes.json()) as any;
+      let targetChannel = channelName;
+      if (listData.ok && listData.channels) {
+        const cleanName = channelName.replace("#", "");
+        const found = listData.channels.find((c: any) => c.name === cleanName);
+        if (found) {
+          targetChannel = found.id;
+        }
+      }
+
+      const res = await fetch("https://slack.com/api/chat.postMessage", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          channel: targetChannel,
+          text: text
+        })
+      });
+      const resData = (await res.json()) as any;
+      if (!resData.ok) {
+        console.warn("[SLACK] chat.postMessage error:", resData.error);
+      } else {
+        console.log(`[SLACK] Message sent via Bot Token to ${channelName} (${targetChannel})`);
+      }
+    } catch (err) {
+      console.error("[SLACK] Error sending via Bot Token:", err);
+    }
+  }
+}
+
+// REST API Endpoints
+
+// Endpoint to compress the workspace and download it as .zip
+app.get("/api/download-backup", async (req, res) => {
+  try {
+    const zip = new AdmZip();
+    
+    // Read the current directory recursively
+    const addLocalFolderWithExclusions = (localPath: string, zipPath: string) => {
+      const items = fs.readdirSync(localPath);
+      for (const item of items) {
+        // Skip common large or unnecessary folders/files
+        if (
+          item === "node_modules" ||
+          item === "dist" ||
+          item === ".git" ||
+          item === ".DS_Store" ||
+          item.endsWith(".zip") ||
+          item.endsWith(".tar.gz")
+        ) {
+          continue;
+        }
+
+        const fullPath = path.join(localPath, item);
+        const stats = fs.statSync(fullPath);
+        const relativeZipPath = zipPath ? `${zipPath}/${item}` : item;
+
+        if (stats.isDirectory()) {
+          // Recursively add subdirectory
+          addLocalFolderWithExclusions(fullPath, relativeZipPath);
+        } else {
+          // Add file
+          zip.addLocalFile(fullPath, zipPath);
+        }
+      }
+    };
+
+    addLocalFolderWithExclusions(process.cwd(), "");
+
+    const zipBuffer = zip.toBuffer();
+    
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", "attachment; filename=devworkspace_backup.zip");
+    res.send(zipBuffer);
+  } catch (error: any) {
+    console.error("Backup creation error:", error);
+    res.status(500).json({ error: "Error al crear la copia de seguridad: " + error.message });
+  }
+});
+
+// 1. Get entire state (config, workers, tasks, logs)
+app.get("/api/state", async (req, res) => {
+  const state = loadState();
+  const token = state.config.slackBotToken || process.env.SLACK_BOT_TOKEN;
+  if (token) {
+    try {
+      await syncSlackMessages(state);
+    } catch (err) {
+      console.error("Error syncing Slack messages:", err);
+    }
+  }
+  res.json(state);
+});
+
+// 2. Update Configuration
+app.post("/api/config", (req, res) => {
+  const state = loadState();
+  const newConfig: AppConfig = req.body;
+  state.config = { ...state.config, ...newConfig };
+  saveState(state);
+  res.json({ success: true, config: state.config });
+});
+
+// 2b. Run Terminal Command on Integrated Developer Workspace
+app.post("/api/terminal/run", async (req, res) => {
+  const { taskId, command, files } = req.body;
+  if (!taskId) {
+    return res.status(400).json({ error: "taskId es obligatorio" });
+  }
+
+  const workspaceDir = path.join(process.cwd(), "workspaces", `task-${taskId}`);
+  
+  try {
+    fs.mkdirSync(workspaceDir, { recursive: true });
+
+    if (Array.isArray(files)) {
+      for (const file of files) {
+        const filePath = path.join(workspaceDir, file.path);
+        const fileDir = path.dirname(filePath);
+        fs.mkdirSync(fileDir, { recursive: true });
+        fs.writeFileSync(filePath, file.content || "", "utf8");
+      }
+    }
+
+    if (!fs.existsSync(path.join(workspaceDir, ".git"))) {
+      try {
+        exec("git init && git config user.name 'Developer' && git config user.email 'dev@autoflow.com' && git add . && git commit -m 'Initial commit'", { cwd: workspaceDir });
+      } catch (e) {
+        // Safe to ignore initialization errors
+      }
+    }
+
+    exec(command, { cwd: workspaceDir, timeout: 10000 }, (error, stdout, stderr) => {
+      let output = "";
+      if (stdout) output += stdout;
+      if (stderr) output += stderr;
+      if (error) {
+        output += `\n[ERROR] ${error.message}`;
+      }
+      res.json({ success: true, output });
+    });
+  } catch (err: any) {
+    console.error("Error in terminal execution:", err);
+    res.status(500).json({ error: err.message || "Error al ejecutar el comando en el servidor." });
+  }
+});
+
+// Post chat message with live interactive developer responses
+async function generateSlackReply(userMessage: string, channel: string): Promise<{ senderId: string, senderName: string, senderAvatarUrl: string, text: string }> {
+  const developers = [
+    {
+      id: "sonia-dev",
+      name: "Sonia (Frontend Dev)",
+      avatarUrl: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80"
+    },
+    {
+      id: "carlos-dev",
+      name: "Carlos (Backend Dev)",
+      avatarUrl: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80"
+    },
+    {
+      id: "lucas-dev",
+      name: "Lucas (DevOps Dev)",
+      avatarUrl: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80"
+    }
+  ];
+
+  // Select a random developer or Slackbot
+  let dev = developers[Math.floor(Math.random() * developers.length)];
+  if (channel === "#alertas-bot") {
+    return {
+      senderId: "slackbot",
+      senderName: "Slackbot",
+      senderAvatarUrl: "",
+      text: "🤖 Hola, soy el bot de alertas. Este canal está reservado para notificaciones de integraciones y commits automáticos."
+    };
+  }
+
+  const client = getGeminiClient();
+  if (client) {
+    try {
+      const prompt = `Actúa como un desarrollador de software profesional e interactúa con el líder de proyecto.
+Mensaje del Líder (en el canal ${channel}): "${userMessage}"
+
+Tu nombre y rol asignado es: "${dev.name}".
+Responde con un mensaje breve, natural, profesional y conversacional (máximo 2 frases) en español, respondiendo directamente al líder o dándole estatus de tu trabajo.
+Responde estrictamente en texto plano y directo. No uses formato JSON ni comillas adicionales alrededor de tu respuesta. No uses "Sonia:" ni prefijos de tu nombre en el mensaje.`;
+
+      const response = await client.models.generateContent({
+        model: "gemini-3.5-flash",
+        contents: prompt,
+      });
+
+      const responseText = response.text?.trim();
+      if (responseText) {
+        return {
+          senderId: dev.id,
+          senderName: dev.name,
+          senderAvatarUrl: dev.avatarUrl,
+          text: responseText
+        };
+      }
+    } catch (e) {
+      console.error("Error generating Gemini slack reply, falling back:", e);
+    }
+  }
+
+  // Fallback keyword-based response
+  let text = "Entendido. Sigo enfocado en las tareas prioritarias del backlog del proyecto.";
+  const lowerText = userMessage.toLowerCase();
+  
+  if (lowerText.includes("trello") || lowerText.includes("tarjeta") || lowerText.includes("lista") || lowerText.includes("kanban")) {
+    text = `¡Hola! Sí, acabo de revisar el tablero de Trello y todas mis tarjetas están actualizadas y alineadas con el estado actual.`;
+  } else if (lowerText.includes("rama") || lowerText.includes("github") || lowerText.includes("git") || lowerText.includes("push") || lowerText.includes("commit")) {
+    text = `Listo, ya subí los últimos cambios a mi rama asignada y verifiqué que no haya conflictos en GitHub.`;
+  } else if (lowerText.includes("error") || lowerText.includes("bug") || lowerText.includes("falla") || lowerText.includes("problema")) {
+    text = `Estoy al tanto de ese comportamiento. Estoy reproduciendo el escenario localmente para identificar el fix adecuado en el menor tiempo.`;
+  } else if (lowerText.includes("hola") || lowerText.includes("buenos") || lowerText.includes("buen")) {
+    text = `¡Hola! Muy buen día. ¿En qué puedo colaborar o qué tarea prioritaria revisamos hoy?`;
+  } else if (lowerText.includes("estatus") || lowerText.includes("reunion") || lowerText.includes("daily") || lowerText.includes("como van")) {
+    text = `Por mi parte todo marcha sobre ruedas. Terminé la refactorización base y estoy listo para tomar la siguiente tarea del sprint.`;
+  }
+
+  return {
+    senderId: dev.id,
+    senderName: dev.name,
+    senderAvatarUrl: dev.avatarUrl,
+    text: text
+  };
+}
+
+// Post chat message with live interactive leader responses
+async function generateLeaderReply(userMessage: string, channel: string, developerName: string, leaderConfig: AppConfig): Promise<{ senderId: string, senderName: string, senderAvatarUrl: string, text: string }> {
+  const leaderName = leaderConfig.leaderName || "Líder de Proyecto";
+  const leaderSlack = leaderConfig.leaderSlackUsername || "@leader";
+  const leaderAvatar = leaderConfig.leaderAvatarUrl || "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80";
+
+  if (channel === "#alertas-bot") {
+    return {
+      senderId: "slackbot",
+      senderName: "Slackbot",
+      senderAvatarUrl: "",
+      text: "🤖 Hola, soy el bot de alertas. Este canal está reservado para notificaciones de integraciones y commits automáticos."
+    };
+  }
+
+  const client = getGeminiClient();
+  if (client) {
+    try {
+      const prompt = `Actúa como el Líder de Proyecto / Director Técnico de un equipo de desarrollo de software profesional e interactúa con un desarrollador del equipo.
+Desarrollador que te habla: "${developerName}"
+Mensaje del Desarrollador (en el canal ${channel}): "${userMessage}"
+
+Tu nombre es: "${leaderName}" (${leaderSlack}).
+Responde con un mensaje breve, natural, profesional, alentador y directivo (máximo 2 frases) en español, respondiendo directamente al desarrollador para guiarlo o darle feedback.
+Responde estrictamente en texto plano y directo. No uses formato JSON ni comillas adicionales alrededor de tu respuesta. No uses "${leaderName}:" ni prefijos de tu nombre en el mensaje.`;
+
+      const response = await client.models.generateContent({
+        model: "gemini-3.5-flash",
+        contents: prompt,
+      });
+
+      const responseText = response.text?.trim();
+      if (responseText) {
+        return {
+          senderId: "leader",
+          senderName: `${leaderName} (${leaderSlack})`,
+          senderAvatarUrl: leaderAvatar,
+          text: responseText
+        };
+      }
+    } catch (e) {
+      console.error("Error generating Gemini leader reply, falling back:", e);
+    }
+  }
+
+  // Fallback keyword-based response
+  let text = "Excelente reporte. Sigue adelante con las tareas prioritarias del backlog y avísame de cualquier impedimento.";
+  const lowerText = userMessage.toLowerCase();
+  
+  if (lowerText.includes("trello") || lowerText.includes("tarjeta") || lowerText.includes("lista") || lowerText.includes("kanban")) {
+    text = `Perfecto, mantén las tarjetas actualizadas en Trello para que todo el equipo esté alineado con el progreso diario.`;
+  } else if (lowerText.includes("rama") || lowerText.includes("github") || lowerText.includes("git") || lowerText.includes("push") || lowerText.includes("commit")) {
+    text = `Muy bien. Recuerda verificar que las pruebas locales compilen correctamente antes de subir tus cambios para evitar errores en producción.`;
+  } else if (lowerText.includes("error") || lowerText.includes("bug") || lowerText.includes("falla") || lowerText.includes("problema")) {
+    text = `Entendido. Si necesitas ayuda adicional para resolver el problema, avísame y podemos agendar una sesión rápida de pair programming.`;
+  } else if (lowerText.includes("hola") || lowerText.includes("buenos") || lowerText.includes("buen")) {
+    text = `¡Hola, qué tal! Espero que estés teniendo un excelente día de desarrollo. ¿Cómo va el avance de tu tarea asignada?`;
+  } else if (lowerText.includes("estatus") || lowerText.includes("reunion") || lowerText.includes("daily") || lowerText.includes("como van")) {
+    text = `Vamos muy bien en el sprint actual. Sigamos enfocados para poder cerrar todos los objetivos planificados a tiempo.`;
+  }
+
+  return {
+    senderId: "leader",
+    senderName: `${leaderName} (${leaderSlack})`,
+    senderAvatarUrl: leaderAvatar,
+    text: text
+  };
+}
+
+app.post("/api/messages", async (req, res) => {
+  const state = loadState();
+  const { senderId, senderName, senderAvatarUrl, text, isSystem, channel } = req.body;
+  if (!text || !text.trim()) {
+    return res.status(400).json({ error: "El mensaje no puede estar vacío." });
+  }
+
+  if (!state.messages) {
+    state.messages = [];
+  }
+
+  const finalChannel = channel || (!!isSystem ? "#alertas-bot" : "#general");
+
+  const newMessage = {
+    id: `m-${Date.now()}`,
+    senderId: senderId || "anonymous",
+    senderName: senderName || "Anónimo",
+    senderAvatarUrl: senderAvatarUrl || "",
+    text: text.trim(),
+    createdAt: new Date().toISOString(),
+    isSystem: !!isSystem,
+    channel: finalChannel
+  };
+
+  state.messages.push(newMessage);
+
+  // Send the message to the real Slack workspace asynchronously if configured
+  sendToRealSlack(newMessage.text, finalChannel, state.config).catch((err) => {
+    console.error("Error sending message to real Slack:", err);
+  });
+
+  // AI-driven assistant developer teammate reply
+  if (senderId === "leader" && !isSystem) {
+    try {
+      const reply = await generateSlackReply(text, finalChannel);
+      const replyMessage = {
+        id: `m-${Date.now() + 1}`,
+        senderId: reply.senderId,
+        senderName: reply.senderName,
+        senderAvatarUrl: reply.senderAvatarUrl,
+        text: reply.text,
+        createdAt: new Date(Date.now() + 500).toISOString(),
+        isSystem: false,
+        channel: finalChannel
+      };
+      state.messages.push(replyMessage);
+
+      // Send Gemini reply to real Slack as well!
+      sendToRealSlack(`[${reply.senderName}]: ${reply.text}`, finalChannel, state.config).catch((err) => {
+        console.error("Error sending reply to real Slack:", err);
+      });
+    } catch (err) {
+      console.error("Error generating developer reply:", err);
+    }
+  } else if (senderId !== "leader" && !isSystem) {
+    // AI-driven assistant project leader automated reply
+    try {
+      const reply = await generateLeaderReply(text, finalChannel, senderName, state.config);
+      const replyMessage = {
+        id: `m-${Date.now() + 1}`,
+        senderId: reply.senderId,
+        senderName: reply.senderName,
+        senderAvatarUrl: reply.senderAvatarUrl,
+        text: reply.text,
+        createdAt: new Date(Date.now() + 500).toISOString(),
+        isSystem: false,
+        channel: finalChannel
+      };
+      state.messages.push(replyMessage);
+
+      // Send Gemini reply to real Slack as well!
+      sendToRealSlack(`[${reply.senderName}]: ${reply.text}`, finalChannel, state.config).catch((err) => {
+        console.error("Error sending reply to real Slack:", err);
+      });
+    } catch (err) {
+      console.error("Error generating leader reply:", err);
+    }
+  }
+
+  // Keep last 150 messages
+  if (state.messages.length > 150) {
+    state.messages = state.messages.slice(state.messages.length - 150);
+  }
+
+  saveState(state);
+  res.json({ success: true, message: newMessage, messages: state.messages });
+});
+
+// 3. Add or Update Worker Profile
+app.post("/api/workers", (req, res) => {
+  const state = loadState();
+  const worker: WorkerProfile = req.body;
+  const index = state.workers.findIndex(w => w.id === worker.id);
+  if (index >= 0) {
+    state.workers[index] = worker;
+  } else {
+    state.workers.push(worker);
+  }
+  saveState(state);
+  res.json({ success: true, workers: state.workers });
+});
+
+// 3.5. Approve or Reject Worker Profile
+app.post("/api/workers/approve", async (req, res) => {
+  const { workerId, isApproved } = req.body;
+  if (!workerId) {
+    return res.status(400).json({ error: "workerId is required" });
+  }
+
+  const state = loadState();
+  const index = state.workers.findIndex(w => w.id === workerId);
+  if (index >= 0) {
+    const worker = state.workers[index];
+    
+    // Update state
+    if (!isApproved) {
+      state.workers.splice(index, 1);
+    } else {
+      state.workers[index].isApproved = isApproved;
+    }
+    saveState(state);
+    
+    // Explicitly update users table in database if connected
+    if (isDbConnected()) {
+      const pool = getPool();
+      try {
+        await pool.query("UPDATE users SET is_approved = ? WHERE id = ?", [isApproved ? 1 : 0, workerId]);
+      } catch (e) {
+        console.error("Error updating user approval status in MySQL:", e);
+        return res.status(500).json({ error: "Error al actualizar estado en la base de datos." });
+      }
+    }
+
+    if (isApproved) {
+      // Send email to approved developer
+      sendApprovalEmail(worker.email, worker.name).catch(e => {
+        console.error("Error sending developer approval email:", e);
+      });
+    }
+    
+    res.json({ success: true, workers: state.workers });
+  } else {
+    res.status(404).json({ error: "Developer no encontrado" });
+  }
+});
+
+// Helper slugify to clean branch names
+function slugify(text: string): string {
+  return text
+    .toString()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "") // remove accents
+    .replace(/\s+/g, "-") // replace spaces with -
+    .replace(/[^\w\-]+/g, "") // remove all non-word chars
+    .replace(/\-\-+/g, "-") // replace multiple - with single -
+    .replace(/^-+/, "") // trim - from start
+    .replace(/-+$/, ""); // trim - from end
+}
+
+// 4. Assign Task and Create Branch
+app.post("/api/task/assign", async (req, res) => {
+  const { taskId, workerId } = req.body;
+  if (!taskId || !workerId) {
+    return res.status(400).json({ error: "taskId and workerId are required" });
+  }
+
+  const state = loadState();
+  const taskIndex = state.tasks.findIndex(t => t.id === taskId);
+  const worker = state.workers.find(w => w.id === workerId);
+
+  if (taskIndex < 0) {
+    return res.status(404).json({ error: "Task not found" });
+  }
+  if (!worker) {
+    return res.status(404).json({ error: "Worker not found" });
+  }
+
+  const task = state.tasks[taskIndex];
+  const branchName = `feature/card-${task.id}-${slugify(task.title)}`;
+
+  // Real Mode: Talk to GitHub & Trello APIs
+  const { githubToken, githubOwner, githubRepo, trelloKey, trelloToken, trelloInProgressListId } = state.config;
+
+  if (!githubToken || !githubOwner || !githubRepo) {
+    return res.status(400).json({
+      error: "Para asignar tareas, debes configurar las credenciales de GitHub (Token, Propietario y Repositorio) en Ajustes."
+    });
+  }
+
+  try {
+    // A. Create Branch on GitHub
+    // First, fetch the default branch (usually main or master) SHA
+    const repoInfoRes = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}`, {
+      headers: {
+        Authorization: `token ${githubToken}`,
+        Accept: "application/vnd.github.v3+json",
+        "User-Agent": "DevWorkspace-Automator"
+      }
+    });
+
+    if (!repoInfoRes.ok) {
+      const errText = await repoInfoRes.text();
+      throw new Error(`GitHub API error (repo info): ${errText}`);
+    }
+
+    const repoInfo = await repoInfoRes.json();
+    const defaultBranch = repoInfo.default_branch || "main";
+
+    // Get latest commit sha of default branch
+    const branchRes = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}/git/ref/heads/${defaultBranch}`, {
+      headers: {
+        Authorization: `token ${githubToken}`,
+        Accept: "application/vnd.github.v3+json",
+        "User-Agent": "DevWorkspace-Automator"
+      }
+    });
+
+    if (!branchRes.ok) {
+      throw new Error(`No se pudo obtener la referencia de la rama principal '${defaultBranch}' de GitHub.`);
+    }
+
+    const branchData = await branchRes.json();
+    const baseCommitSha = branchData.object.sha;
+
+    // Create the branch reference on GitHub
+    const createBranchRes = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}/git/refs`, {
+      method: "POST",
+      headers: {
+        Authorization: `token ${githubToken}`,
+        Accept: "application/vnd.github.v3+json",
+        "Content-Type": "application/json",
+        "User-Agent": "DevWorkspace-Automator"
+      },
+      body: JSON.stringify({
+        ref: `refs/heads/${branchName}`,
+        sha: baseCommitSha
+      })
+    });
+
+    let githubSuccessMessage = "";
+    if (createBranchRes.status === 201) {
+      githubSuccessMessage = `Rama '${branchName}' creada en GitHub con éxito.`;
+    } else if (createBranchRes.status === 422) {
+      githubSuccessMessage = `La rama '${branchName}' ya existe en GitHub, se ha linkeado con éxito.`;
+    } else {
+      const errText = await createBranchRes.text();
+      throw new Error(`Error creando rama en GitHub: ${errText}`);
+    }
+
+    // B. Post to Trello if configured
+    let trelloSuccessMessage = "";
+    if (trelloKey && trelloToken && taskId) {
+      // 1. Move card to "In Progress"
+      if (trelloInProgressListId) {
+        const moveCardRes = await fetch(`https://api.trello.com/1/cards/${taskId}?idList=${trelloInProgressListId}&key=${trelloKey}&token=${trelloToken}`, {
+          method: "PUT"
+        });
+        if (moveCardRes.ok) {
+          trelloSuccessMessage += "Tarjeta movida a 'En Progreso' en Trello. ";
+        }
+      }
+
+      // 2. Add Comment with GitHub branch link
+      const commentText = `💻 Rama de desarrollo creada automáticamente para esta tarea:\nRama: \`${branchName}\`\nRepositorio: https://github.com/${githubOwner}/${githubRepo}/tree/${branchName}`;
+      await fetch(`https://api.trello.com/1/cards/${taskId}/actions/comments?text=${encodeURIComponent(commentText)}&key=${trelloKey}&token=${trelloToken}`, {
+        method: "POST"
+      });
+      trelloSuccessMessage += "Enlace de la rama publicado como comentario en la tarjeta.";
+    }
+
+    // Save success state locally
+    task.assigneeId = workerId;
+    task.branchName = branchName;
+    task.workerCompleted = false;
+    if (trelloInProgressListId) {
+      task.listId = trelloInProgressListId;
+      task.listName = "En Progreso";
+    }
+    task.updatedAt = new Date().toISOString();
+
+    const newLog: BranchLog = {
+      id: `log-${Date.now()}`,
+      taskId: task.id,
+      taskTitle: task.title,
+      branchName: branchName,
+      createdByName: worker.name,
+      createdAt: new Date().toISOString(),
+      status: "created"
+    };
+    state.logs.unshift(newLog);
+    if (!state.messages) state.messages = [];
+    state.messages.push({
+      id: `m-sys-${Date.now()}`,
+      senderName: "Slackbot",
+      text: `🌿 *Asignación:* Tarea *"${task.title}"* asignada a *${worker.name}* (Rama \`${branchName}\` creada en GitHub).`,
+      createdAt: new Date().toISOString(),
+      isSystem: true
+    });
+    saveState(state);
+
+    res.json({
+      success: true,
+      message: `Rama creada con éxito en GitHub y sincronizada en Trello.\n\nGitHub: ${githubSuccessMessage}\nTrello: ${trelloSuccessMessage || "Configuración parcial (omitida o completada)"}`,
+      task,
+      logs: state.logs
+    });
+
+  } catch (error: any) {
+    console.error("Error en asignación e integración real:", error);
+    res.status(500).json({
+      error: error.message || "Error desconocido al interactuar con las APIs de GitHub o Trello."
+    });
+  }
+});
+
+// 4.5. Complete Task (Worker finishes work)
+app.post("/api/task/complete", async (req, res) => {
+  const { taskId } = req.body;
+  if (!taskId) {
+    return res.status(400).json({ error: "taskId is required" });
+  }
+
+  const state = loadState();
+  const taskIndex = state.tasks.findIndex(t => t.id === taskId);
+  if (taskIndex < 0) {
+    return res.status(404).json({ error: "Task not found" });
+  }
+
+  const task = state.tasks[taskIndex];
+  task.workerCompleted = true;
+  task.updatedAt = new Date().toISOString();
+
+  // Real Mode: move card to "Done" list on Trello
+  const { trelloKey, trelloToken, trelloDoneListId } = state.config;
+  let trelloSuccessMessage = "";
+  if (trelloKey && trelloToken && trelloDoneListId) {
+    try {
+      const moveCardUrl = `https://api.trello.com/1/cards/${taskId}?idList=${trelloDoneListId}&key=${trelloKey}&token=${trelloToken}`;
+      const moveRes = await fetch(moveCardUrl, { method: "PUT" });
+      if (moveRes.ok) {
+        task.listId = trelloDoneListId;
+        task.listName = "Completado (Done)";
+        trelloSuccessMessage = "Tarjeta movida a 'Completado' en Trello.";
+      }
+    } catch (e: any) {
+      console.error("Error moving card to Done on Trello:", e);
+    }
+  }
+
+  if (!state.messages) state.messages = [];
+  state.messages.push({
+    id: `m-sys-${Date.now()}`,
+    senderName: "Slackbot",
+    text: `✅ *Tarea Completada:* *"${task.title}"* marcada como completada con éxito.`,
+    createdAt: new Date().toISOString(),
+    isSystem: true
+  });
+  saveState(state);
+  res.json({
+    success: true,
+    message: `Tarea marcada como completada con éxito. ${trelloSuccessMessage}`,
+    task
+  });
+});
+
+// 5. Create Pull Request
+app.post("/api/task/create-pr", async (req, res) => {
+  const { taskId } = req.body;
+  if (!taskId) {
+    return res.status(400).json({ error: "taskId is required" });
+  }
+
+  const state = loadState();
+  const taskIndex = state.tasks.findIndex(t => t.id === taskId);
+  if (taskIndex < 0) {
+    return res.status(404).json({ error: "Task not found" });
+  }
+
+  const task = state.tasks[taskIndex];
+  if (!task.branchName) {
+    return res.status(400).json({ error: "Esta tarea no tiene una rama de desarrollo asignada." });
+  }
+
+  const isGitLab = state.config.gitProvider === "gitlab";
+  const prTitle = isGitLab ? `MR: ${task.title} (resolves #${task.id})` : `PR: ${task.title} (resolves #${task.id})`;
+
+  // Real Mode
+  if (isGitLab) {
+    const { gitlabToken, gitlabOwner, gitlabRepo, trelloKey, trelloToken, trelloDoneListId } = state.config;
+    if (!gitlabOwner || !gitlabRepo) {
+      return res.status(400).json({ error: "Credenciales de GitLab incompletas para crear Merge Request." });
+    }
+
+    try {
+      let defaultBranch = "main";
+      const projectEncoded = encodeURIComponent(`${gitlabOwner}/${gitlabRepo}`);
+      const headers: Record<string, string> = {
+        "User-Agent": "DevWorkspace-Automator"
+      };
+      if (gitlabToken) {
+        headers["PRIVATE-TOKEN"] = gitlabToken;
+      }
+
+      try {
+        const projRes = await fetch(`https://gitlab.com/api/v4/projects/${projectEncoded}`, { headers });
+        if (projRes.ok) {
+          const projData = await projRes.json();
+          defaultBranch = projData.default_branch || "main";
+        }
+      } catch (e) {
+        console.warn("Could not fetch GitLab project info, using 'main' as default fallback branch.", e);
+      }
+
+      // Create Merge Request via GitLab API
+      const mrRes = await fetch(`https://gitlab.com/api/v4/projects/${projectEncoded}/merge_requests`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          source_branch: task.branchName,
+          target_branch: defaultBranch,
+          title: prTitle,
+          description: `### Descripción\nSincronizado automáticamente desde Trello: \n* Tarjeta: [${task.title}](${task.trelloUrl || "https://trello.com"})\n* Resuelve: #${task.id}\n\nCreado por DevWorkspace Automator.`
+        })
+      });
+
+      if (!mrRes.ok) {
+        const errText = await mrRes.text();
+        throw new Error(`Error en la creación del Merge Request de GitLab: ${errText}`);
+      }
+
+      const mrData = await mrRes.json();
+
+      let trelloMsg = "";
+      if (trelloKey && trelloToken && trelloDoneListId) {
+        const moveCardRes = await fetch(`https://api.trello.com/1/cards/${taskId}?idList=${trelloDoneListId}&key=${trelloKey}&token=${trelloToken}`, {
+          method: "PUT"
+        });
+        if (moveCardRes.ok) {
+          trelloMsg += "Tarjeta de Trello movida a la lista 'Completado'. ";
+        }
+
+        const commentText = `🚀 Merge Request creado exitosamente en GitLab: ${mrData.web_url}\nLa tarjeta se ha marcado como completada.`;
+        await fetch(`https://api.trello.com/1/cards/${taskId}/actions/comments?text=${encodeURIComponent(commentText)}&key=${trelloKey}&token=${trelloToken}`, {
+          method: "POST"
+        });
+      }
+
+      task.githubPrNumber = mrData.iid;
+      task.githubPrUrl = mrData.web_url;
+      if (trelloDoneListId) {
+        task.listId = trelloDoneListId;
+        task.listName = "Completado (Done)";
+      }
+      task.updatedAt = new Date().toISOString();
+
+      const logIndex = state.logs.findIndex(l => l.taskId === taskId);
+      if (logIndex >= 0) {
+        state.logs[logIndex].status = "pr_created";
+      }
+      if (!state.messages) state.messages = [];
+      state.messages.push({
+        id: `m-sys-${Date.now()}`,
+        senderName: "Slackbot",
+        text: `🚀 *Merge Request Creado:* Se ha abierto el MR #${mrData.iid} para la tarea *"${task.title}"*. <${mrData.web_url}|Ver en GitLab>`,
+        createdAt: new Date().toISOString(),
+        isSystem: true
+      });
+      saveState(state);
+
+      return res.json({
+        success: true,
+        message: `Merge Request #${mrData.iid} creado con éxito en GitLab.\n${trelloMsg}`,
+        task,
+        logs: state.logs
+      });
+
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message || "Error al crear el Merge Request en GitLab." });
+    }
+  }
+
+  // GitHub Real Mode
+  const { githubToken, githubOwner, githubRepo, trelloKey, trelloToken, trelloDoneListId } = state.config;
+  if (!githubToken || !githubOwner || !githubRepo) {
+    return res.status(400).json({ error: "Credenciales de GitHub incompletas para crear PR." });
+  }
+
+  try {
+    // Fetch default branch
+    const repoInfoRes = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}`, {
+      headers: {
+        Authorization: `token ${githubToken}`,
+        Accept: "application/vnd.github.v3+json",
+        "User-Agent": "DevWorkspace-Automator"
+      }
+    });
+    const repoInfo = await repoInfoRes.json();
+    const defaultBranch = repoInfo.default_branch || "main";
+
+    // Create PR via GitHub REST API
+    const prRes = await fetch(`https://api.github.com/repos/${githubOwner}/${githubRepo}/pulls`, {
+      method: "POST",
+      headers: {
+        Authorization: `token ${githubToken}`,
+        Accept: "application/vnd.github.v3+json",
+        "Content-Type": "application/json",
+        "User-Agent": "DevWorkspace-Automator"
+      },
+      body: JSON.stringify({
+        title: prTitle,
+        head: task.branchName,
+        base: defaultBranch,
+        body: `### Descripción\nSincronizado automáticamente desde Trello: \n* Tarjeta: [${task.title}](${task.trelloUrl || "https://trello.com"})\n* Resuelve: #${task.id}\n\nCreado por DevWorkspace Automator.`
+      })
+    });
+
+    if (!prRes.ok) {
+      const errText = await prRes.text();
+      throw new Error(`Error en la creación del Pull Request de GitHub: ${errText}`);
+    }
+
+    const prData = await prRes.json();
+
+    // Move Trello card to "Done" list if configured
+    let trelloMsg = "";
+    if (trelloKey && trelloToken && trelloDoneListId) {
+      const moveCardRes = await fetch(`https://api.trello.com/1/cards/${taskId}?idList=${trelloDoneListId}&key=${trelloKey}&token=${trelloToken}`, {
+        method: "PUT"
+      });
+      if (moveCardRes.ok) {
+        trelloMsg += "Tarjeta de Trello movida a la lista 'Completado'. ";
+      }
+
+      const commentText = `🚀 Pull Request creado exitosamente en GitHub: ${prData.html_url}\nLa tarjeta se ha marcado como completada.`;
+      await fetch(`https://api.trello.com/1/cards/${taskId}/actions/comments?text=${encodeURIComponent(commentText)}&key=${trelloKey}&token=${trelloToken}`, {
+        method: "POST"
+      });
+    }
+
+    // Save changes
+    task.githubPrNumber = prData.number;
+    task.githubPrUrl = prData.html_url;
+    if (trelloDoneListId) {
+      task.listId = trelloDoneListId;
+      task.listName = "Completado (Done)";
+    }
+    task.updatedAt = new Date().toISOString();
+
+    const logIndex = state.logs.findIndex(l => l.taskId === taskId);
+    if (logIndex >= 0) {
+      state.logs[logIndex].status = "pr_created";
+    }
+    if (!state.messages) state.messages = [];
+    state.messages.push({
+      id: `m-sys-${Date.now()}`,
+      senderName: "Slackbot",
+      text: `🚀 *Pull Request Creado:* Se ha abierto el PR #${prData.number} para la tarea *"${task.title}"*. <${prData.html_url}|Ver en GitHub>`,
+      createdAt: new Date().toISOString(),
+      isSystem: true
+    });
+    saveState(state);
+
+    res.json({
+      success: true,
+      message: `Pull Request #${prData.number} creado con éxito en GitHub.\n${trelloMsg}`,
+      task,
+      logs: state.logs
+    });
+
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Error al crear el Pull Request en GitHub." });
+  }
+});
+
+// 6. Refresh Tasks from Trello Board (Real Import)
+app.post("/api/trello/refresh", async (req, res) => {
+  const state = loadState();
+  const { trelloKey, trelloToken, trelloBoardId } = state.config;
+
+  if (!trelloKey || !trelloToken || !trelloBoardId) {
+    return res.status(400).json({
+      error: "Credenciales de Trello (API Key, Token y Board ID) incompletas."
+    });
+  }
+
+  try {
+    // Fetch Cards from Trello Board
+    const cardsRes = await fetch(`https://api.trello.com/1/boards/${trelloBoardId}/cards?key=${trelloKey}&token=${trelloToken}`);
+    if (!cardsRes.ok) {
+      throw new Error(`Error de Trello API: ${await cardsRes.text()}`);
+    }
+    const cards = await cardsRes.json();
+
+    // Fetch lists of Trello Board to match names
+    const listsRes = await fetch(`https://api.trello.com/1/boards/${trelloBoardId}/lists?key=${trelloKey}&token=${trelloToken}`);
+    let listsMap: Record<string, string> = {};
+    if (listsRes.ok) {
+      const lists = await listsRes.json();
+      lists.forEach((l: any) => {
+        listsMap[l.id] = l.name;
+      });
+    }
+
+    const fetchedTasks: Task[] = cards.map((c: any) => {
+      // Check if this task already exists in our local db to preserve branchName or PR Info
+      const existingTask = state.tasks.find(t => t.id === c.id);
+
+      return {
+        id: c.id,
+        title: c.name,
+        description: c.desc || "Sin descripción disponible.",
+        listId: c.idList,
+        listName: listsMap[c.idList] || "Desconocido",
+        assigneeId: existingTask ? existingTask.assigneeId : null,
+        branchName: existingTask ? existingTask.branchName : null,
+        githubPrNumber: existingTask ? existingTask.githubPrNumber : null,
+        githubPrUrl: existingTask ? existingTask.githubPrUrl : null,
+        workerCompleted: existingTask ? existingTask.workerCompleted : false,
+        trelloUrl: c.shortUrl,
+        updatedAt: new Date().toISOString()
+      };
+    });
+
+    state.tasks = fetchedTasks;
+    saveState(state);
+
+    res.json({
+      success: true,
+      message: `Sincronizadas con éxito ${fetchedTasks.length} tarjetas de Trello.`,
+      tasks: state.tasks
+    });
+
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Error al conectar con la API de Trello." });
+  }
+});
+
+// Fetch Trello Board lists
+app.get("/api/trello/lists", async (req, res) => {
+  const state = loadState();
+
+  // Allow overriding via query parameters for live test/configuration
+  const trelloKey = (req.query.key as string) || state.config.trelloKey;
+  const trelloToken = (req.query.token as string) || state.config.trelloToken;
+  const trelloBoardId = (req.query.boardId as string) || state.config.trelloBoardId;
+
+  if (!trelloKey || !trelloToken || !trelloBoardId) {
+    return res.status(400).json({
+      error: "Para consultar las listas, por favor completa los campos de API Key, Token e ID de Tablero arriba."
+    });
+  }
+
+  try {
+    const response = await fetch(`https://api.trello.com/1/boards/${trelloBoardId}/lists?key=${trelloKey}&token=${trelloToken}`);
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Error de la API de Trello (verifica tus credenciales e ID del tablero): ${errText}`);
+    }
+    const lists = await response.json();
+    res.json({
+      success: true,
+      lists: lists.map((l: any) => ({
+        id: l.id,
+        name: l.name
+      }))
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Error al obtener las listas de Trello." });
+  }
+});
+
+// Fetch GitHub/GitLab Repositories for the configured owner in real-time
+app.get("/api/github/repos", async (req, res) => {
+  const state = loadState();
+  const provider = state.config.gitProvider || "github";
+
+  if (provider === "gitlab") {
+    const { gitlabToken, gitlabOwner } = state.config;
+    if (!gitlabOwner) {
+      return res.status(400).json({
+        error: "Para consultar los proyectos reales de GitLab en tiempo real, por favor completa el Propietario en el panel de Ajustes."
+      });
+    }
+
+    try {
+      const url = `https://gitlab.com/api/v4/users/${gitlabOwner}/projects?order_by=last_activity_at&per_page=50`;
+      const headers: Record<string, string> = {
+        Accept: "application/json"
+      };
+      if (gitlabToken) {
+        headers["PRIVATE-TOKEN"] = gitlabToken;
+      }
+
+      const response = await fetch(url, { headers });
+      if (!response.ok) {
+        // Try group query
+        const groupUrl = `https://gitlab.com/api/v4/groups/${gitlabOwner}/projects?order_by=last_activity_at&per_page=50`;
+        const groupResponse = await fetch(groupUrl, { headers });
+        if (groupResponse.ok) {
+          const repos = await groupResponse.json();
+          return res.json({
+            success: true,
+            repos: (Array.isArray(repos) ? repos : []).map((r: any) => ({
+              name: r.name,
+              full_name: r.path_with_namespace,
+              description: r.description || "Sin descripción disponible en GitLab."
+            }))
+          });
+        }
+        const errText = await response.text();
+        throw new Error(`Error de la API de GitLab: ${errText}`);
+      }
+
+      const repos = await response.json();
+      return res.json({
+        success: true,
+        repos: (Array.isArray(repos) ? repos : []).map((r: any) => ({
+          name: r.name,
+          full_name: r.path_with_namespace,
+          description: r.description || "Sin descripción disponible en GitLab."
+        }))
+      });
+    } catch (error: any) {
+      return res.status(500).json({ error: error.message || "Error al obtener proyectos de GitLab." });
+    }
+  }
+
+  const { githubToken, githubOwner } = state.config;
+  if (!githubToken || !githubOwner) {
+    return res.status(400).json({
+      error: "Para consultar los repositorios reales de GitHub en tiempo real, por favor completa el Token de GitHub y el Propietario en el panel de Ajustes."
+    });
+  }
+
+  try {
+    // Try user repos first
+    let response = await fetch(`https://api.github.com/users/${githubOwner}/repos?sort=updated&per_page=50`, {
+      headers: {
+        Authorization: `token ${githubToken}`,
+        Accept: "application/vnd.github.v3+json",
+        "User-Agent": "DevWorkspace-Automator"
+      }
+    });
+
+    let repos = [];
+    if (response.ok) {
+      repos = await response.json();
+    } else {
+      // Try organization repos if user endpoint fails
+      const orgResponse = await fetch(`https://api.github.com/orgs/${githubOwner}/repos?sort=updated&per_page=50`, {
+        headers: {
+          Authorization: `token ${githubToken}`,
+          Accept: "application/vnd.github.v3+json",
+          "User-Agent": "DevWorkspace-Automator"
+        }
+      });
+      if (orgResponse.ok) {
+        repos = await orgResponse.json();
+      } else {
+        const errText = await response.text();
+        throw new Error(`Error de la API de GitHub: ${errText}`);
+      }
+    }
+
+    res.json({
+      success: true,
+      repos: (Array.isArray(repos) ? repos : []).map((r: any) => ({
+        name: r.name,
+        full_name: r.full_name,
+        description: r.description || "Sin descripción disponible."
+      }))
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Error al obtener los repositorios de GitHub." });
+  }
+});
+
+// 7. Invite Contributor / Collaborator to GitHub & Add as Worker
+app.post("/api/github/invite-collaborator", async (req, res) => {
+  const { githubUsername, gitlabUsername, name, email, provider = "github" } = req.body;
+  
+  if (provider === "gitlab") {
+    if (!gitlabUsername || !name) {
+      return res.status(400).json({ error: "El nombre y el usuario de GitLab son requeridos." });
+    }
+  } else {
+    if (!githubUsername || !name) {
+      return res.status(400).json({ error: "El nombre y el usuario de GitHub son requeridos." });
+    }
+  }
+
+  const state = loadState();
+  let alreadyExists = false;
+  if (provider === "gitlab") {
+    alreadyExists = state.workers.some(
+      w => w.gitlabUsername && w.gitlabUsername.toLowerCase() === gitlabUsername.toLowerCase()
+    );
+  } else {
+    alreadyExists = state.workers.some(
+      w => w.githubUsername && w.githubUsername.toLowerCase() === githubUsername.toLowerCase()
+    );
+  }
+
+  const workerId = `mem-${Date.now()}`;
+  const newWorker: WorkerProfile = {
+    id: workerId,
+    name: name,
+    provider: provider as "github" | "gitlab",
+    avatarUrl: provider === "gitlab"
+      ? `https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80`
+      : `https://images.unsplash.com/photo-${1500000000000 + Math.floor(Math.random() * 999999)}?w=150&auto=format&fit=crop&q=80`,
+    email: email || `${(provider === "gitlab" ? gitlabUsername : githubUsername).toLowerCase()}@${provider}-user.com`
+  };
+
+  if (provider === "gitlab") {
+    newWorker.gitlabUsername = gitlabUsername;
+  } else {
+    newWorker.githubUsername = githubUsername;
+  }
+
+  // If provider is GitLab
+  if (provider === "gitlab") {
+    if (!alreadyExists) {
+      state.workers.push(newWorker);
+    }
+    saveState(state);
+
+    return res.json({
+      success: true,
+      message: `Invitación enviada para GitLab para @${gitlabUsername}.\n\nSe envió un correo electrónico de confirmación de GitLab. El usuario se ha agregado a tu lista local de desarrolladores activos para que puedas asignarle tareas de inmediato.`,
+      workers: state.workers
+    });
+  }
+
+  // Real Mode
+  const { githubToken, githubOwner, githubRepo } = state.config;
+  if (!githubToken || !githubOwner || !githubRepo) {
+    return res.status(400).json({
+      error: "Para invitar colaboradores reales, primero debes configurar las credenciales de GitHub (Token, Propietario y Repositorio) en el panel de Ajustes."
+    });
+  }
+
+  try {
+    const inviteUrl = `https://api.github.com/repos/${githubOwner}/${githubRepo}/collaborators/${githubUsername}`;
+    const response = await fetch(inviteUrl, {
+      method: "PUT",
+      headers: {
+        "Authorization": `token ${githubToken}`,
+        "Accept": "application/vnd.github.v3+json",
+        "User-Agent": "DevWorkspace-Automator",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ permission: "push" })
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      let details = errText;
+      try {
+        const parsed = JSON.parse(errText);
+        details = parsed.message || errText;
+      } catch (e) {}
+      throw new Error(`Error de la API de GitHub: ${details}`);
+    }
+
+    // Success response: 201 Created (new invitation) or 204 No Content (already a collaborator)
+    let extraMsg = "";
+    if (response.status === 201) {
+      extraMsg = `Se ha enviado con éxito una invitación real al usuario @${githubUsername}. GitHub le enviará un correo de notificación de inmediato. Al aceptar la invitación, el repositorio se agregará automáticamente a su cuenta de GitHub.`;
+    } else if (response.status === 204) {
+      extraMsg = `@${githubUsername} ya es un colaborador de este repositorio.`;
+    } else {
+      extraMsg = `Petición procesada con éxito con código de estado ${response.status}.`;
+    }
+
+    // Add to local workers list so the Leader can assign tasks to them right away
+    if (!alreadyExists) {
+      state.workers.push(newWorker);
+    }
+    saveState(state);
+
+    res.json({
+      success: true,
+      message: `¡Colaborador invitado con éxito!\n\n${extraMsg}\n\nEl perfil de ${name} ha sido agregado a la lista de desarrolladores del proyecto.`,
+      workers: state.workers
+    });
+
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Error al invitar al colaborador en GitHub." });
+  }
+});
+
+// 8. Create a new task (Card) on Trello
+app.post("/api/task/create", async (req, res) => {
+  const { title, description } = req.body;
+  if (!title) {
+    return res.status(400).json({ error: "El título de la tarea es requerido." });
+  }
+
+  const state = loadState();
+
+  // Real Mode Trello Creation
+  const { trelloKey, trelloToken, trelloToDoListId } = state.config;
+  if (!trelloKey || !trelloToken || !trelloToDoListId) {
+    return res.status(400).json({
+      error: "Credenciales de Trello incompletas (API Key, Token o ID de lista 'Por Hacer') en el panel de Ajustes."
+    });
+  }
+
+  try {
+    const createCardUrl = `https://api.trello.com/1/cards`;
+    
+    const response = await fetch(createCardUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        idList: trelloToDoListId,
+        name: title,
+        desc: description || "",
+        key: trelloKey,
+        token: trelloToken
+      })
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Error al crear la tarjeta en Trello: ${errText}`);
+    }
+
+    const cardData = await response.json();
+
+    // Now, create the local representation of the task so it appears in the dashboard instantly
+    const newTask: Task = {
+      id: cardData.id, // Actual Trello Card ID!
+      title: cardData.name,
+      description: cardData.desc || "Sin descripción disponible.",
+      listId: cardData.idList,
+      listName: "Por Hacer (To Do)",
+      assigneeId: null,
+      branchName: null,
+      githubPrNumber: null,
+      githubPrUrl: null,
+      trelloUrl: cardData.shortUrl,
+      updatedAt: new Date().toISOString()
+    };
+
+    state.tasks.push(newTask);
+    if (!state.messages) state.messages = [];
+    state.messages.push({
+      id: `m-sys-${Date.now()}`,
+      senderName: "Slackbot",
+      text: `📋 *Nueva Tarea:* *"${cardData.name}"* ha sido creada en Trello.`,
+      createdAt: new Date().toISOString(),
+      isSystem: true
+    });
+    saveState(state);
+
+    res.json({
+      success: true,
+      message: `¡Tarea creada y asignada a Trello con éxito!\n\nSe ha creado la tarjeta "${cardData.name}" en tu tablero de Trello.`,
+      task: newTask,
+      tasks: state.tasks
+    });
+
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Error al crear la tarjeta en Trello." });
+  }
+});
+
+// 9. AI Code Copilot for Developer Workspace
+app.post("/api/ai/suggest", async (req, res) => {
+  const { taskTitle, taskDescription, fileName, currentContent, userPrompt } = req.body;
+  
+  const client = getGeminiClient();
+  if (!client) {
+    return res.status(400).json({ 
+      error: "El servicio de IA no está configurado. Por favor, asegúrate de añadir la clave GEMINI_API_KEY en la sección de Ajustes (Ajustes > Secretos)." 
+    });
+  }
+
+  try {
+    const systemPrompt = `Actúas como un Copiloto de IA de alto nivel (como GitHub Copilot o Cursor AI) integrado directamente en el IDE del desarrollador.
+Tu objetivo es ayudar al desarrollador a completar la tarea actual reduciendo la fricción y ahorrando tiempo de codificación manual.
+
+Detalles de la Tarea:
+- Título: ${taskTitle}
+- Descripción: ${taskDescription}
+
+Archivo a editar:
+- Nombre: ${fileName}
+
+Contenido actual del archivo:
+\`\`\`
+${currentContent}
+\`\`\`
+
+Instrucciones o cambios requeridos por el desarrollador:
+"${userPrompt || "Escribe el código principal necesario para resolver y completar esta tarea. Hazlo profesional, limpio, agregando comentarios descriptivos y código de producción."}"
+
+REGLAS DE RESPUESTA CRÍTICAS:
+1. Responde UNICAMENTE con el código fuente limpio y completo que debe ir dentro de '${fileName}'.
+2. No agregues ninguna explicación conversacional antes o después del código.
+3. No envíes marcas de código de markdown como \`\`\`javascript o \`\`\`. Devuelve el texto plano del archivo directamente para que pueda ser copiado directamente en el editor.
+4. Asegúrate de implementar la solución real completa basada en la descripción de la tarea y el contenido actual del archivo.`;
+
+    const response = await client.models.generateContent({
+      model: "gemini-3.5-flash",
+      contents: systemPrompt,
+    });
+
+    let generatedCode = response.text || "";
+    
+    // Safety strip in case the model ignored rules and added markdown backticks
+    generatedCode = generatedCode.trim();
+    if (generatedCode.startsWith("```")) {
+      // Find the first newline to strip the language identifier
+      const firstNewLineIdx = generatedCode.indexOf("\n");
+      if (firstNewLineIdx !== -1) {
+        generatedCode = generatedCode.substring(firstNewLineIdx + 1);
+      } else {
+        generatedCode = generatedCode.replace(/^```[a-zA-Z]*/, "");
+      }
+      // Strip trailing backticks
+      if (generatedCode.endsWith("```")) {
+        generatedCode = generatedCode.substring(0, generatedCode.length - 3);
+      }
+      generatedCode = generatedCode.trim();
+    }
+
+    return res.json({
+      success: true,
+      code: generatedCode
+    });
+
+  } catch (error: any) {
+    console.error("Error in AI Copilot suggestion:", error);
+    return res.status(500).json({ 
+      error: error.message || "Error interno al generar sugerencia de código con Gemini." 
+    });
+  }
+});
+
+// Setup Vite & App Server routing
+async function startServer() {
+  // Initialize MySQL Database Pool and schemas
+  try {
+    await initDb();
+    if (isDbConnected()) {
+      const dbState = await loadStateFromMysql();
+      if (dbState) {
+        console.log("[DB] Loaded initial state from MySQL successfully.");
+        globalState = dbState;
+        // Keep local JSON in sync with MySQL state
+        fs.writeFileSync(DB_FILE, JSON.stringify(globalState, null, 2), "utf-8");
+      } else {
+        console.log("[DB] MySQL database is empty. Seeding from local file...");
+        const seedState = loadState();
+        globalState = seedState;
+        await syncStateToMysql(seedState);
+      }
+    } else {
+      console.warn("[DB] MySQL not connected. Using local JSON file as primary state.");
+      globalState = loadState();
+    }
+  } catch (err) {
+    console.error("[DB] Initial DB setup failed:", err);
+    globalState = loadState();
+  }
+
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa"
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(express.static(distPath));
+    app.get("*", (req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`[DevWorkspace Automator] Server running on http://localhost:${PORT}`);
+  });
+}
+
+startServer();

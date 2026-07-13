@@ -1,0 +1,305 @@
+{
+  "config": {
+    "githubToken": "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",
+    "githubOwner": "fabian-hasiaver-1997",
+    "githubRepo": "devworkspace",
+    "gitProvider": "github",
+    "gitlabToken": "",
+    "gitlabOwner": "",
+    "gitlabRepo": "",
+    "trelloKey": "422aed88bfd250f648f5569777044cbf",
+    "trelloToken": "ATTA5d1a51bd72cfa1b88e38326caf03317f5575f7db10439e873c8407b3084e8efa53AFD282",
+    "trelloBoardId": "6a46deb716cfb76f0acd3095",
+    "trelloToDoListId": "6a46deb716cfb76f0acd30ac",
+    "trelloInProgressListId": "6a46deb716cfb76f0acd30ac",
+    "trelloDoneListId": "6a46deb716cfb76f0acd30ac",
+    "leaderPassword": "H@sinaver1997",
+    "leaderName": "Fabian Hasinaver",
+    "leaderGithubUsername": "fabian-hasiaver-1997",
+    "leaderAvatarUrl": "",
+    "leaderEmail": "adanhasinaver1997@gmail.com",
+    "passwordLastChanged": "",
+    "leaderSlackUsername": "@hasi1997",
+    "slackBotToken": "",
+    "slackWebhookUrl": ""
+  },
+  "workers": [
+    {
+      "id": "o06i1b03b",
+      "name": "ariel heredia",
+      "avatarUrl": "https://images.unsplash.com/photo-1500000855920?w=150&auto=format&fit=crop&q=80",
+      "email": "arielmega@gmail.com",
+      "isApproved": true,
+      "specialty": "Fullstack",
+      "status": "available",
+      "trelloUsername": "ariel heredia",
+      "githubUsername": "arielmega-dev"
+    },
+    {
+      "id": "pefpgtjub",
+      "name": "Adan Hasinaver",
+      "avatarUrl": "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80",
+      "email": "fabianhasinaver10@gmail.com",
+      "isApproved": true,
+      "specialty": "Fullstack",
+      "status": "available",
+      "trelloUsername": "Adan Hasinaver",
+      "gitlabUsername": "fabian-hasiaver-1997"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "6a46deb716cfb76f0acd30be",
+      "title": "https://www.loom.com/share/0e6813b76cd44ca48d892af56be658f5?sid=80638cfb-e43b-42df-8940-63f4811bb13f",
+      "description": "Sin descripción disponible.",
+      "listId": "6a46deb716cfb76f0acd30ab",
+      "listName": "Guía de introducción a Trello",
+      "assigneeId": null,
+      "branchName": null,
+      "githubPrNumber": null,
+      "githubPrUrl": null,
+      "workerCompleted": false,
+      "trelloUrl": "https://trello.com/c/psAoIua1",
+      "updatedAt": "2026-07-10T22:54:39.829Z"
+    },
+    {
+      "id": "6a46deb716cfb76f0acd30dd",
+      "title": "Regístralo todo desde el correo electrónico, Slack y Teams",
+      "description": "**¡Añade tareas por hacer rápidamente desde el correo electrónico, Slack, Microsoft Teams y mucho más!**\n\n- **Envía correos electrónicos a tu bandeja de entrada de Trello como tarjetas** para recibir recordatorios y tareas por hacer reenviando un correo electrónico a [inbox@app.trello.com](mailto:inbox@app.trello.com \"‌\"). Para obtener más información, [visita nuestra página de ayuda](https://support.atlassian.com/trello/docs/creating-cards-by-email/ \"‌\").\n- **Guarda los mensajes importantes de Slack y Microsoft Teams** **en tu bandeja de entrada** para leerlos, gestionarlos y priorizarlos más tarde. En la lista de abajo tienes distintas formas de hacerlo, ¡pruébalas!\n\n[https://www.loom.com/share/f6b5f37a57904b56ae05ce6f1a4c5225?sid=e0eb8092-414f-4eaf-99c4-d13f864fcb05](https://www.loom.com/share/f6b5f37a57904b56ae05ce6f1a4c5225?sid=e0eb8092-414f-4eaf-99c4-d13f864fcb05 \"smartCard-embed\")\n\n[https://www.loom.com/share/edbf69cbd3074bc1a9bbc5569b5f4d60?sid=e225b951-a4b8-4d0f-b2e2-69299423aab4](https://www.loom.com/share/edbf69cbd3074bc1a9bbc5569b5f4d60?sid=e225b951-a4b8-4d0f-b2e2-69299423aab4 \"smartCard-embed\")\n\n[https://www.loom.com/share/5893d52dac36450f8e1f1190d8e92282](https://www.loom.com/share/5893d52dac36450f8e1f1190d8e92282 \"smartCard-embed\")",
+      "listId": "6a46deb716cfb76f0acd30ab",
+      "listName": "Guía de introducción a Trello",
+      "assigneeId": null,
+      "branchName": null,
+      "githubPrNumber": null,
+      "githubPrUrl": null,
+      "workerCompleted": false,
+      "trelloUrl": "https://trello.com/c/oWiKWUx0",
+      "updatedAt": "2026-07-10T22:54:39.829Z"
+    },
+    {
+      "id": "6a46deb716cfb76f0acd30fa",
+      "title": "Conoce los aspectos básicos de Trello",
+      "description": "- **Organiza tus tareas pendientes con tableros** seleccionando listas y utilizando las funciones de las tarjetas\n- **Programa con el Planificador** conectando tu calendario a Trello y planificando el tiempo necesario para completar las tareas.\n- **Unifícalo todo** visualizando la Bandeja de entrada, los tableros y el Planificador lado a lado para organizar todas tus tareas por hacer. Puedes ampliar o contraer cada panel mediante la barra de navegación.\n\n[https://www.loom.com/share/0b76968e11e74f54affba7e080800c91?sid=aef7ae51-8273-4cfc-9e66-0226e8084592](https://www.loom.com/share/0b76968e11e74f54affba7e080800c91?sid=aef7ae51-8273-4cfc-9e66-0226e8084592 \"smartCard-embed\")",
+      "listId": "6a46deb716cfb76f0acd30ab",
+      "listName": "Guía de introducción a Trello",
+      "assigneeId": "o06i1b03b",
+      "branchName": "feature/card-6a46deb716cfb76f0acd30fa-conoce-los-aspectos-basicos-de-trello",
+      "githubPrNumber": null,
+      "githubPrUrl": null,
+      "workerCompleted": false,
+      "trelloUrl": "https://trello.com/c/4uj4HFCu",
+      "updatedAt": "2026-07-10T22:54:39.829Z"
+    },
+    {
+      "id": "6a46deb716cfb76f0acd312f",
+      "title": "Descarga la aplicación móvil",
+      "description": "**Trello reúne todas tus ideas, tareas por hacer y herramientas estés donde estés.**\n\n[Consigue la aplicación móvil] (https://trello.com/platforms \"‌\") :iphone: y pon orden en el caos de las tareas dispersas.\n\n[https://www.loom.com/share/c9fcc8326c86478b9d052be88b133ba4?sid=40430591-d8bd-4b61-9074-ee220f083422](https://www.loom.com/share/c9fcc8326c86478b9d052be88b133ba4?sid=40430591-d8bd-4b61-9074-ee220f083422 \"smartCard-embed\")",
+      "listId": "6a46deb716cfb76f0acd30ab",
+      "listName": "Guía de introducción a Trello",
+      "assigneeId": null,
+      "branchName": null,
+      "githubPrNumber": null,
+      "githubPrUrl": null,
+      "workerCompleted": false,
+      "trelloUrl": "https://trello.com/c/WJO2wrFJ",
+      "updatedAt": "2026-07-10T22:54:39.829Z"
+    },
+    {
+      "id": "6a46deb716cfb76f0acd3124",
+      "title": "Trabaja de manera más inteligente",
+      "description": "Aumenta tu productividad en Trello con funciones como la **automatización, la inteligencia artificial, la replicación de tarjetas** y los **Power-Ups**.",
+      "listId": "6a46deb716cfb76f0acd30ab",
+      "listName": "Guía de introducción a Trello",
+      "assigneeId": null,
+      "branchName": null,
+      "githubPrNumber": null,
+      "githubPrUrl": null,
+      "workerCompleted": false,
+      "trelloUrl": "https://trello.com/c/NLpwTTkO",
+      "updatedAt": "2026-07-10T22:54:39.829Z"
+    },
+    {
+      "id": "6a46deb716cfb76f0acd3159",
+      "title": "Gestiona los proyectos de tu equipo",
+      "description": "**Con la combinación de Trello y Jira, los equipos interdisciplinares podrán lograr cualquier cosa que se propongan.**\n\n¿Te gusta lo fácil de usar que es Trello pero buscas funciones de gestión de proyectos para tus equipos interdisciplinares? ¡Echa un vistazo a **Jira**!\n\nJira combina funciones eficaces (subtareas, informes y mucho más) con una interfaz fácil de usar. Como te lo ofrece la misma empresa que Trello, también se integrará en tu tablero de Trello a través de las **listas de Jira**, lo que te permitirá gestionar el trabajo desde cualquier lugar.\n\n### ¿Sientes curiosidad? [Prueba Jira ahora] (https://www.atlassian.com/software/jira \"‌\")",
+      "listId": "6a46deb716cfb76f0acd30ab",
+      "listName": "Guía de introducción a Trello",
+      "assigneeId": null,
+      "branchName": null,
+      "githubPrNumber": null,
+      "githubPrUrl": null,
+      "workerCompleted": false,
+      "trelloUrl": "https://trello.com/c/4pUo9PaW",
+      "updatedAt": "2026-07-10T22:54:39.829Z"
+    },
+    {
+      "id": "6a46e6411e54c74b222cf4f4",
+      "title": "hola",
+      "description": "como estas",
+      "listId": "6a46deb716cfb76f0acd30ac",
+      "listName": "Hoy",
+      "assigneeId": "pefpgtjub",
+      "branchName": "feature/card-6a46e6411e54c74b222cf4f4-hola",
+      "githubPrNumber": null,
+      "githubPrUrl": null,
+      "workerCompleted": false,
+      "trelloUrl": "https://trello.com/c/WN7YaNua",
+      "updatedAt": "2026-07-10T22:54:39.829Z"
+    },
+    {
+      "id": "6a47005dcaa9fe43c8d10250",
+      "title": "alo",
+      "description": "como estas",
+      "listId": "6a46deb716cfb76f0acd30ac",
+      "listName": "Hoy",
+      "assigneeId": null,
+      "branchName": null,
+      "githubPrNumber": null,
+      "githubPrUrl": null,
+      "workerCompleted": false,
+      "trelloUrl": "https://trello.com/c/UCpbPdFd",
+      "updatedAt": "2026-07-10T22:54:39.829Z"
+    },
+    {
+      "id": "6a517834afe6ab0e492b519c",
+      "title": "asdasd",
+      "description": "asdasds",
+      "listId": "6a46deb716cfb76f0acd30ac",
+      "listName": "En Progreso",
+      "assigneeId": "o06i1b03b",
+      "branchName": "feature/card-6a517834afe6ab0e492b519c-asdasd",
+      "githubPrNumber": null,
+      "githubPrUrl": null,
+      "trelloUrl": "https://trello.com/c/6L6cfUv2",
+      "updatedAt": "2026-07-10T22:55:25.971Z",
+      "workerCompleted": false
+    }
+  ],
+  "logs": [
+    {
+      "id": "log-1783724125971",
+      "taskId": "6a517834afe6ab0e492b519c",
+      "taskTitle": "asdasd",
+      "branchName": "feature/card-6a517834afe6ab0e492b519c-asdasd",
+      "createdByName": "ariel heredia",
+      "createdAt": "2026-07-10T22:55:25.971Z",
+      "status": "created"
+    },
+    {
+      "id": "log-18",
+      "taskId": "6a46deb716cfb76f0acd30fa",
+      "taskTitle": "Conoce los aspectos básicos de Trello",
+      "branchName": "feature/card-6a46deb716cfb76f0acd30fa-conoce-los-aspectos-basicos-de-trello",
+      "createdByName": "ariel heredia",
+      "createdAt": "2026-07-10T22:22:16.000Z",
+      "status": "created"
+    },
+    {
+      "id": "log-9",
+      "taskId": "6a46e6411e54c74b222cf4f4",
+      "taskTitle": "hola",
+      "branchName": "feature/card-6a46e6411e54c74b222cf4f4-hola",
+      "createdByName": "Adan Hasinaver",
+      "createdAt": "2026-07-07T21:16:22.000Z",
+      "status": "created"
+    }
+  ],
+  "messages": [
+    {
+      "id": "m-1",
+      "senderName": "Slackbot",
+      "text": "👋 ¡Bienvenidos al canal de Slack del equipo! Aquí se notificarán los avances del DevWorkspace Automator en tiempo real.",
+      "channel": "#alertas-bot",
+      "isSystem": true,
+      "createdAt": "2026-07-06T16:02:22.805Z"
+    },
+    {
+      "id": "m-2",
+      "senderId": "leader",
+      "senderName": "Project Leader",
+      "senderAvatarUrl": "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80",
+      "text": "Hola equipo, recuerden mantener sincronizados sus tableros de Trello. Estaré monitoreando los commits y PRs.",
+      "channel": "#general",
+      "isSystem": false,
+      "createdAt": "2026-07-06T19:02:22.805Z"
+    },
+    {
+      "id": "m-sys-1783458980998",
+      "senderName": "Slackbot",
+      "text": "🌿 *Asignación:* Tarea *\"hola\"* asignada a *Adan Hasinaver* (Rama `feature/card-6a46e6411e54c74b222cf4f4-hola` creada en GitHub).",
+      "channel": "#alertas-bot",
+      "isSystem": true,
+      "createdAt": "2026-07-07T21:16:20.998Z"
+    },
+    {
+      "id": "m-sys-1783458982441",
+      "senderName": "Slackbot",
+      "text": "🌿 *Asignación:* Tarea *\"hola\"* asignada a *Adan Hasinaver* (Rama `feature/card-6a46e6411e54c74b222cf4f4-hola` creada en GitHub).",
+      "channel": "#alertas-bot",
+      "isSystem": true,
+      "createdAt": "2026-07-07T21:16:22.441Z"
+    },
+    {
+      "id": "m-1783634982128",
+      "senderId": "leader",
+      "senderName": "Fabian Hasinaver (@hasi1997)",
+      "senderAvatarUrl": "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80",
+      "text": "hola",
+      "channel": "#general",
+      "isSystem": false,
+      "createdAt": "2026-07-09T22:09:42.128Z"
+    },
+    {
+      "id": "m-1783634982129",
+      "senderId": "lucas-dev",
+      "senderName": "Lucas (DevOps Dev)",
+      "senderAvatarUrl": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80",
+      "text": "¡Hola! Muy buen día. ¿En qué puedo colaborar o qué tarea prioritaria revisamos hoy?",
+      "channel": "#general",
+      "isSystem": false,
+      "createdAt": "2026-07-09T22:09:42.628Z"
+    },
+    {
+      "id": "m-1783635001678",
+      "senderId": "leader",
+      "senderName": "Fabian Hasinaver (@hasi1997)",
+      "senderAvatarUrl": "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80",
+      "text": "puedes ser gay",
+      "channel": "#general",
+      "isSystem": false,
+      "createdAt": "2026-07-09T22:10:01.678Z"
+    },
+    {
+      "id": "m-1783635001679",
+      "senderId": "lucas-dev",
+      "senderName": "Lucas (DevOps Dev)",
+      "senderAvatarUrl": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80",
+      "text": "Entendido. Sigo enfocado en las tareas prioritarias del backlog del proyecto.",
+      "channel": "#general",
+      "isSystem": false,
+      "createdAt": "2026-07-09T22:10:02.178Z"
+    },
+    {
+      "id": "m-sys-1783722136636",
+      "senderName": "Slackbot",
+      "text": "🌿 *Asignación:* Tarea *\"Conoce los aspectos básicos de Trello\"* asignada a *ariel heredia* (Rama `feature/card-6a46deb716cfb76f0acd30fa-conoce-los-aspectos-basicos-de-trello` creada en GitHub).",
+      "channel": "#general",
+      "isSystem": true,
+      "createdAt": "2026-07-10T22:22:16.636Z"
+    },
+    {
+      "id": "m-sys-1783724084323",
+      "senderName": "Slackbot",
+      "text": "📋 *Nueva Tarea:* *\"asdasd\"* ha sido creada en Trello.",
+      "createdAt": "2026-07-10T22:54:44.323Z",
+      "isSystem": true
+    },
+    {
+      "id": "m-sys-1783724125971",
+      "senderName": "Slackbot",
+      "text": "🌿 *Asignación:* Tarea *\"asdasd\"* asignada a *ariel heredia* (Rama `feature/card-6a517834afe6ab0e492b519c-asdasd` creada en GitHub).",
+      "createdAt": "2026-07-10T22:55:25.971Z",
+      "isSystem": true
+    }
+  ]
+}
