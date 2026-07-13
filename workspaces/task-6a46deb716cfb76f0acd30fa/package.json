@@ -1,0 +1,11 @@
+{
+  "name": "repositorio-lider-task-6a46deb716cfb76f0acd30fa",
+  "version": "1.0.0",
+  "description": "Conoce los aspectos básicos de Trello",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "echo \"Running task tests...\" && exit 0"
+  },
+  "dependencies": {}
+}

@@ -1,0 +1,6 @@
+{
+  "name": "DevWorkspace Automator",
+  "description": "Automated pipeline linking GitHub, Trello, and developer IDEs. Automatically creates Git branches from assigned Trello cards and configures local workspaces.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

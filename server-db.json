@@ -1,0 +1,28 @@
+{
+  "config": {
+    "sandboxMode": false,
+    "githubToken": "",
+    "githubOwner": "",
+    "githubRepo": "",
+    "gitProvider": "github",
+    "gitlabToken": "",
+    "gitlabOwner": "",
+    "gitlabRepo": "",
+    "trelloKey": "",
+    "trelloToken": "",
+    "trelloBoardId": "",
+    "trelloToDoListId": "",
+    "trelloInProgressListId": "",
+    "trelloDoneListId": "",
+    "leaderPassword": "",
+    "leaderName": "",
+    "leaderGithubUsername": "",
+    "leaderAvatarUrl": "",
+    "leaderEmail": "",
+    "passwordLastChanged": ""
+  },
+  "workers": [],
+  "tasks": [],
+  "logs": [],
+  "messages": []
+}

@@ -1,0 +1,91 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+export interface AppConfig {
+  githubToken: string;
+  githubOwner: string;
+  githubRepo: string;
+  gitProvider?: "github" | "gitlab";
+  gitlabToken?: string;
+  gitlabOwner?: string;
+  gitlabRepo?: string;
+  trelloKey: string;
+  trelloToken: string;
+  trelloBoardId: string;
+  trelloToDoListId: string;
+  trelloInProgressListId: string;
+  trelloDoneListId: string;
+  leaderPassword?: string;
+  leaderName?: string;
+  leaderGithubUsername?: string;
+  leaderAvatarUrl?: string;
+  leaderEmail?: string;
+  passwordLastChanged?: string;
+  leaderSlackUsername?: string;
+  slackBotToken?: string;
+  slackWebhookUrl?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId?: string; // "leader" or workerId
+  senderName: string;
+  senderAvatarUrl?: string;
+  text: string;
+  createdAt: string;
+  isSystem?: boolean;
+  channel?: string;
+  slackTs?: string;
+}
+
+export interface WorkerProfile {
+  id: string; // Trello member ID
+  name: string;
+  githubUsername?: string;
+  gitlabUsername?: string;
+  provider?: "github" | "gitlab";
+  avatarUrl?: string;
+  email?: string;
+  slackUsername?: string;
+  isApproved?: boolean;
+  specialty?: string;
+  status?: "available" | "busy" | "away";
+  favoriteIde?: IdeType;
+}
+
+export interface Task {
+  id: string; // Trello Card ID
+  title: string;
+  description: string;
+  listId: string;
+  listName: string;
+  assigneeId: string | null;
+  branchName: string | null;
+  githubPrNumber: number | null;
+  githubPrUrl: string | null;
+  trelloUrl?: string;
+  updatedAt: string;
+  workerCompleted?: boolean;
+}
+
+export interface BranchLog {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  branchName: string;
+  createdByName: string;
+  createdAt: string;
+  status: "created" | "pr_created" | "merged";
+}
+
+export type IdeType = "vscode" | "cursor" | "webstorm" | "terminal";
+
+export interface ServerState {
+  config: AppConfig;
+  workers: WorkerProfile[];
+  tasks: Task[];
+  logs: BranchLog[];
+  messages?: ChatMessage[];
+}
