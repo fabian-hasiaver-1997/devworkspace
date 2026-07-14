@@ -1148,7 +1148,7 @@ export default function LeaderDashboard({
         {/* Left Sidebar */}
         <aside className="w-64 flex-shrink-0 space-y-4">
           {/* Notifications Zone */}
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] overflow-y-auto">
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] flex flex-col w-full min-w-0">
             <LeaderNotificationsZone tasks={tasks} messages={messages} />
           </div>
           <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Bugs]</div>
@@ -1156,9 +1156,9 @@ export default function LeaderDashboard({
         </aside>
 
         {/* Main Content */}
-        <main className="flex-1 space-y-4">
+        <main className="flex-1 space-y-4 min-w-0">
           {/* Tasks Zone */}
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] overflow-y-auto">
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] flex flex-col w-full min-w-0">
             <LeaderTasksZone tasks={tasks} />
           </div>
           <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Terminal]</div>
