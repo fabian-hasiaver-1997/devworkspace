@@ -41,7 +41,7 @@ export default function LeaderNotificationsZone({ tasks, messages }: LeaderNotif
               {n.type === 'message' ? <MessageSquare className="w-4 h-4 text-blue-400 shrink-0" /> : <GitPullRequest className="w-4 h-4 text-emerald-400 shrink-0" />}
               <div className="min-w-0 flex-1">
                 <div className="font-semibold text-gray-100 truncate">{n.title}</div>
-                <div className="text-gray-400 text-[10px] break-all">{n.desc}</div>
+                <div className="text-gray-400 text-[10px] break-all whitespace-normal">{n.desc}</div>
               </div>
             </div>
           ))

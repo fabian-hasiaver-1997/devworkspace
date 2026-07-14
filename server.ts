@@ -53,23 +53,35 @@ async function generateContentWithRetry(params: {
       const retryInfo = error?.details?.find((d: any) => d['@type'] === 'type.googleapis.com/google.rpc.RetryInfo');
       const retryDelay = retryInfo ? parseInt(retryInfo.retryDelay.replace('s', '')) : null;
       
-      const isQuotaExceeded = error?.status === 'RESOURCE_EXHAUSTED' || error?.code === 429;
+      const errorMsgString = error?.message || (typeof error === 'string' ? error : JSON.stringify(error)) || '';
+      const isQuotaExceeded = 
+        error?.status === 'RESOURCE_EXHAUSTED' || 
+        error?.code === 429 || 
+        errorMsgString.includes("RESOURCE_EXHAUSTED") || 
+        errorMsgString.includes("429") || 
+        errorMsgString.includes("quota") || 
+        errorMsgString.includes("Quota");
       
       const isTransient = 
         !isQuotaExceeded && (
-          error?.message?.includes("503") || 
-          error?.message?.includes("UNAVAILABLE") || 
-          error?.message?.includes("high demand")
+          errorMsgString.includes("503") || 
+          errorMsgString.includes("UNAVAILABLE") || 
+          errorMsgString.includes("high demand")
         );
         
       if (isQuotaExceeded) {
-         console.error(`🛑 [Gemini API] Quota exceeded. Please wait ${retryDelay || 'a while'} seconds.`);
+         console.log(`[Gemini API] Quota exceeded for model ${params.model}.`);
+         if (params.model === "gemini-3.5-flash") {
+           console.log(`[Gemini API] Attempting automatic fallback to gemini-3.1-flash-lite...`);
+           params.model = "gemini-3.1-flash-lite";
+           continue; // Retry with the lite model
+         }
          throw new Error("Gemini API Quota exceeded. Please try again in a few minutes.");
       }
 
       if (isTransient && attempt < retries) {
         const backoff = retryDelay ? (retryDelay * 1000) + 1000 : currentDelayMs;
-        console.warn(`⚠️ [Gemini API] Transient error (attempt ${attempt}/${retries}). Retrying in ${backoff}ms... Error: ${error?.message || 'Unknown error'}`);
+        console.log(`[Gemini API] Transient status (attempt ${attempt}/${retries}). Retrying in ${backoff}ms...`);
         await new Promise(resolve => setTimeout(resolve, backoff));
         if (!retryDelay) currentDelayMs *= 3; // more aggressive backoff
         continue;
@@ -672,7 +684,7 @@ Responde estrictamente en texto plano y directo. No uses formato JSON ni comilla
         return reply;
       }
     } catch (e: any) {
-      console.warn("⚠️ [Gemini API] Slack reply warning, falling back:", e?.message || e);
+      console.log("[Gemini API] Slack reply fallback message triggered.");
     }
   }
 
@@ -749,7 +761,7 @@ Responde estrictamente en texto plano y directo. No uses formato JSON ni comilla
         return reply;
       }
     } catch (e: any) {
-      console.warn("⚠️ [Gemini API] Leader reply warning, falling back:", e?.message || e);
+      console.log("[Gemini API] Leader reply fallback message triggered.");
     }
   }
 
@@ -1936,12 +1948,17 @@ No inventes datos ficticios, básate estrictamente en los datos reales proporcio
     });
 
   } catch (error: any) {
-    const isServiceUnavailable = error?.message?.includes("503") || error?.message?.includes("UNAVAILABLE") || error?.message?.includes("high demand");
-    console.warn("⚠️ [Gemini API] Transient model availability warning during leader-assist generation:", error?.message || error);
+    const errorMsgString = error?.message || (typeof error === 'string' ? error : JSON.stringify(error)) || '';
+    const isServiceUnavailable = errorMsgString.includes("503") || errorMsgString.includes("UNAVAILABLE") || errorMsgString.includes("high demand");
+    const isQuotaExceeded = errorMsgString.includes("429") || errorMsgString.includes("quota") || errorMsgString.includes("Quota");
+    
+    console.log("[Gemini API] Notice during leader-assist generation (falling back gracefully):", errorMsgString);
     
     let noticeReport = fallbackReport;
     if (isServiceUnavailable) {
       noticeReport = `⚠️ **Nota del Sistema:** El servicio de IA de Gemini se encuentra temporalmente saturado (Alta demanda / Error 503). Mientras el servicio se restablece automáticamente, hemos generado un análisis ágil en base a las métricas reales del proyecto:\n\n${fallbackReport}`;
+    } else if (isQuotaExceeded) {
+      noticeReport = `⚠️ **Nota del Sistema:** Se ha alcanzado el límite de cuota temporal de la API de Gemini. Hemos generado un análisis ejecutivo completo en base a las métricas en tiempo real de tu proyecto:\n\n${fallbackReport}`;
     }
 
     return res.json({

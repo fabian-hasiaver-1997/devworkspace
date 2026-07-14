@@ -1144,11 +1144,11 @@ export default function LeaderDashboard({
       </div>
 
       {/* Main Content Layout */}
-      <div className="flex gap-10">
+      <div className="flex flex-col xl:flex-row gap-6 xl:gap-8 min-w-0">
         {/* Left Sidebar */}
-        <aside className="w-64 flex-shrink-0 space-y-4">
+        <aside className="w-full xl:w-64 flex-shrink-0 space-y-4 min-w-0">
           {/* Notifications Zone */}
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] flex flex-col w-full min-w-0">
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] flex flex-col w-full min-w-0 overflow-hidden">
             <LeaderNotificationsZone tasks={tasks} messages={messages} />
           </div>
           <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Bugs]</div>
@@ -1156,9 +1156,9 @@ export default function LeaderDashboard({
         </aside>
 
         {/* Main Content */}
-        <main className="flex-1 space-y-4 min-w-0">
+        <main className="flex-1 space-y-4 min-w-0 w-full">
           {/* Tasks Zone */}
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] flex flex-col w-full min-w-0">
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] flex flex-col w-full min-w-0 overflow-hidden">
             <LeaderTasksZone tasks={tasks} />
           </div>
           <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Terminal]</div>
@@ -1166,7 +1166,7 @@ export default function LeaderDashboard({
         </main>
 
         {/* Right Sidebar */}
-        <aside className="w-64 flex-shrink-0 space-y-4">
+        <aside className="w-full xl:w-64 flex-shrink-0 space-y-4 min-w-0">
           <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[IA Assistant]</div>
           <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Git Panel]</div>
           <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Pull Requests]</div>
