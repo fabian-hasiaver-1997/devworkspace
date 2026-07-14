@@ -25,6 +25,24 @@ El espacio operativo del programador donde se automatizan los flujos de código:
 
 ---
 
+## ⚙️ Actualizaciones Recientes y Resiliencia de la API
+
+Se han integrado mejoras críticas de robustez, tolerancia a fallos y optimización de visualización en la plataforma:
+
+### 🛡️ Resiliencia Inteligente de la API de Gemini (Tolerancia a Cuotas y Errores 429)
+* **Fallback Automático de Modelo:** Ante respuestas de límite de cuota agotada (`RESOURCE_EXHAUSTED` o código HTTP 429), la capa de integración de la IA en `server.ts` realiza una migración transparente en caliente del modelo de `gemini-3.5-flash` a `gemini-3.1-flash-lite`, reintentando la petición de forma instantánea.
+* **Estrategia de Retroceso Exponencial (Exponential Backoff):** Si la API de Gemini experimenta alta demanda o indisponibilidad transitoria (errores HTTP 503), el middleware encola reintentos automáticos programados con tiempos de espera progresivos para no saturar el canal.
+* **Generación de Reportes Locales de Emergencia:** Si las peticiones de asistencia ejecutiva de IA fallan persistentemente, el backend intercepta el error elegantemente y genera un diagnóstico ejecutivo en base a las métricas reales y dinámicas del proyecto. Esto se presenta en la interfaz con un aviso amigable y profesional, garantizando que el usuario nunca vea pantallas en blanco o bloqueos.
+
+### 🖥️ Interfaz Responsiva de Alta Fidelidad (Desktop-First Precision)
+* **Layout Adaptativo Fluido:** El panel administrativo (`LeaderDashboard.tsx`) ha sido actualizado a un sistema de rejilla flexible avanzado (`flex-col xl:flex-row gap-6 xl:gap-8`) que redistribuye los bloques laterales de alertas, asistentes de IA y paneles de Git de forma vertical en pantallas medianas/móviles y en bento-grids expansivas en resoluciones grandes (`xl`).
+* **Protección de Desbordamientos (Word-Wrap):** El visualizador de notificaciones (`LeaderNotificationsZone.tsx`) ahora emplea técnicas CSS de Tailwind con la propiedad `whitespace-normal` y un control estricto de anchos mínimos (`min-w-0`), garantizando que la descripción detallada de actividades largas nunca empuje las columnas ni genere cortes tipográficos indeseados.
+
+### 📊 Integración de Datos Nativos y Dinámicos
+* **Validación en Tiempo Real:** Toda la información reflejada en los gráficos de cobertura de dominios, métricas de rendimiento, estados de los desarrolladores y alertas activas es consultada de forma dinámica de los repositorios de datos del servidor y del tablero de Trello activo, erradicando datos estáticos o quemados ("hardcoded").
+
+---
+
 ## 🛠️ El Espacio de Trabajo del Desarrollador (The Developer Sandbox)
 
 La funcionalidad estrella para el desarrollador es su entorno de trabajo interactivo que simula con alta fidelidad un ciclo completo de ingeniería de software local conectado a la nube:
@@ -123,7 +141,7 @@ Sigue estos simples pasos para probar todo el potencial de la aplicación:
 
 1. **Registro:** El programador entra a la pestaña **Registro** y envía sus datos (Nombre, Especialidad, correo, usuario de Git y contraseña).
 2. **Notificación:** El sistema simula en consola el correo enviado confirmando la creación de su cuenta en estado pendiente.
-3. **Mapeo de Trello:** El líder inicia sesión, va a Ajustes, ingresa su API Key y Token de Trello, introduce su Board ID de Trello y pulsa **Consultar Listas**. Asigna interactivamente qué columna de Trello corresponde a "Por Hacer", "En Progreso" y "Realizado".
+3. **Mapeo de Trello:** El líder inicia sesión, va a Ajustes, ingresa su API Key y Token de Trello, introduce su Board ID de Trello y pulsa **Consultar Listas**. Asigna interactivamente qué columna de Trello corresponde a "Por Hacer", "En Pregreso" y "Realizado".
 4. **Aprobación:** El líder aprueba la solicitud de ingreso del programador en la pestaña de desarrolladores. Al hacerlo, se dispara en consola el correo oficial de activación de cuenta.
 5. **Simulación de Rama y Código:** El programador inicia sesión con su cuenta aprobada, cambia su estado a "Disponible" y selecciona una tarea de Trello que tenga asignada.
 6. **Programación y Push:** Abre el **IDE Virtual**, modifica los archivos que desee, corre el código con la consola simulada usando `node src/index.js`, prepara los cambios y hace un `git push` desde la terminal.
