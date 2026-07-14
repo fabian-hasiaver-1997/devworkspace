@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Settings, Save, User, Github, Gitlab, Slack, ArrowLeft, Image as ImageIcon } from "lucide-react";
 import { WorkerProfile } from "../types";
 import { showSuccessAlert, showErrorAlert } from "../lib/sweetalert";
@@ -36,7 +36,20 @@ export default function WorkerConfigPanel({ worker, onRefreshState, onBack }: Wo
   const [avatarUrl, setAvatarUrl] = useState(worker.avatarUrl || "");
   const [specialty, setSpecialty] = useState(worker.specialty || "Fullstack Developer");
   const [status, setStatus] = useState<"available" | "busy" | "away">(worker.status || "available");
+  const [bio, setBio] = useState(worker.bio || "");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setName(worker.name);
+    setGithubUsername(worker.githubUsername || "");
+    setGitlabUsername(worker.gitlabUsername || "");
+    setEmail(worker.email || "");
+    setSlackUsername(worker.slackUsername || "");
+    setAvatarUrl(worker.avatarUrl || "");
+    setSpecialty(worker.specialty || "Fullstack Developer");
+    setStatus(worker.status || "available");
+    setBio(worker.bio || "");
+  }, [worker]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +67,8 @@ export default function WorkerConfigPanel({ worker, onRefreshState, onBack }: Wo
           slackUsername,
           avatarUrl,
           specialty,
-          status
+          status,
+          bio
         })
       });
       if (response.ok) {
@@ -188,6 +202,15 @@ export default function WorkerConfigPanel({ worker, onRefreshState, onBack }: Wo
               <option value="busy">Ocupado</option>
               <option value="away">Ausente</option>
             </select>
+          </div>
+          <div className="space-y-1 md:col-span-2">
+            <label className="block text-[10px] font-bold text-gray-500 uppercase">Biografía</label>
+            <textarea
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              className="w-full bg-gray-950 border border-gray-800 rounded px-3 py-2 text-xs text-white placeholder-gray-650 focus:outline-none focus:border-indigo-500"
+              rows={3}
+            />
           </div>
         </div>
 

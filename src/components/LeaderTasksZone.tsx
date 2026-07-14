@@ -36,9 +36,9 @@ export default function LeaderTasksZone({ tasks }: LeaderTasksZoneProps) {
           <p className="text-xs text-gray-500 italic">No hay tareas en este estado.</p>
         ) : (
           filteredTasks.map(task => (
-            <div key={task.id} className="bg-gray-800 p-3 rounded text-sm text-gray-200">
-              <div className="font-medium text-indigo-300">{task.title}</div>
-              <div className="text-xs text-gray-500">{task.listName}</div>
+            <div key={task.id} className="bg-gray-800 p-3 rounded text-sm text-gray-200 overflow-hidden flex flex-col min-w-0">
+              <div className="font-medium text-indigo-300 truncate min-w-0">{task.title}</div>
+              <div className="text-xs text-gray-500 truncate min-w-0">{task.listName}</div>
             </div>
           ))
         )}

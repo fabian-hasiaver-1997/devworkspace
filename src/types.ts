@@ -26,6 +26,7 @@ export interface AppConfig {
   leaderSlackUsername?: string;
   slackBotToken?: string;
   slackWebhookUrl?: string;
+  leaderBio?: string;
 }
 
 export interface ChatMessage {
@@ -53,6 +54,7 @@ export interface WorkerProfile {
   specialty?: string;
   status?: "available" | "busy" | "away";
   favoriteIde?: IdeType;
+  bio?: string;
 }
 
 export interface Task {

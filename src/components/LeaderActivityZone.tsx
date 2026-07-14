@@ -132,7 +132,7 @@ export default function LeaderActivityZone({
                   <tr key={log.id} className="hover:bg-gray-950/30 transition">
                     <td className="p-3 font-semibold text-white">{log.createdByName}</td>
                     <td className="p-3 font-medium text-gray-300">{log.taskTitle}</td>
-                    <td className="p-3 font-mono text-indigo-400">{log.branchName}</td>
+                    <td className="p-3 font-mono text-indigo-400 max-w-[200px] break-words">{log.branchName}</td>
                     <td className="p-3 text-center">
                       <span className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
                         log.status === "workspace_created"

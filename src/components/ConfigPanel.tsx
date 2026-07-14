@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { 
   Settings, 
   ToggleLeft, 
@@ -30,20 +30,21 @@ interface ConfigPanelProps {
 
 export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
   const [gitProvider, setGitProvider] = useState<"github" | "gitlab">(config.gitProvider || "github");
-  const [githubToken, setGithubToken] = useState(config.githubToken);
-  const [githubOwner, setGithubOwner] = useState(config.githubOwner);
-  const [githubRepo, setGithubRepo] = useState(config.githubRepo);
+  const [githubToken, setGithubToken] = useState(config.githubToken || "");
+  const [githubOwner, setGithubOwner] = useState(config.githubOwner || "");
+  const [githubRepo, setGithubRepo] = useState(config.githubRepo || "");
   const [gitlabToken, setGitlabToken] = useState(config.gitlabToken || "");
   const [gitlabOwner, setGitlabOwner] = useState(config.gitlabOwner || "");
   const [gitlabRepo, setGitlabRepo] = useState(config.gitlabRepo || "");
-  const [trelloKey, setTrelloKey] = useState(config.trelloKey);
-  const [trelloToken, setTrelloToken] = useState(config.trelloToken);
-  const [trelloBoardId, setTrelloBoardId] = useState(config.trelloBoardId);
+  const [trelloKey, setTrelloKey] = useState(config.trelloKey || "");
+  const [trelloToken, setTrelloToken] = useState(config.trelloToken || "");
+  const [trelloBoardId, setTrelloBoardId] = useState(config.trelloBoardId || "");
   const [leaderPassword, setLeaderPassword] = useState(config.leaderPassword || "admin");
   const [leaderName, setLeaderName] = useState(config.leaderName || "Líder de Proyecto");
   const [leaderGithubUsername, setLeaderGithubUsername] = useState(config.leaderGithubUsername || "leader-dev");
   const [leaderAvatarUrl, setLeaderAvatarUrl] = useState(config.leaderAvatarUrl || "");
   const [leaderEmail, setLeaderEmail] = useState(config.leaderEmail || "");
+  const [leaderBio, setLeaderBio] = useState(config.leaderBio || "");
   const [leaderSlackUsername, setLeaderSlackUsername] = useState(() => {
     const raw = config.leaderSlackUsername || "";
     return raw.startsWith("@") ? raw.substring(1) : raw;
@@ -54,6 +55,32 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
   const [trelloToDoListId, setTrelloToDoListId] = useState(config.trelloToDoListId || "list-todo");
   const [trelloInProgressListId, setTrelloInProgressListId] = useState(config.trelloInProgressListId || "list-inprogress");
   const [trelloDoneListId, setTrelloDoneListId] = useState(config.trelloDoneListId || "list-done");
+
+  useEffect(() => {
+    setGitProvider(config.gitProvider || "github");
+    setGithubToken(config.githubToken || "");
+    setGithubOwner(config.githubOwner || "");
+    setGithubRepo(config.githubRepo || "");
+    setGitlabToken(config.gitlabToken || "");
+    setGitlabOwner(config.gitlabOwner || "");
+    setGitlabRepo(config.gitlabRepo || "");
+    setTrelloKey(config.trelloKey || "");
+    setTrelloToken(config.trelloToken || "");
+    setTrelloBoardId(config.trelloBoardId || "");
+    setLeaderPassword(config.leaderPassword || "admin");
+    setLeaderName(config.leaderName || "Líder de Proyecto");
+    setLeaderGithubUsername(config.leaderGithubUsername || "leader-dev");
+    setLeaderAvatarUrl(config.leaderAvatarUrl || "");
+    setLeaderEmail(config.leaderEmail || "");
+    setLeaderBio(config.leaderBio || "");
+    const slackUsername = config.leaderSlackUsername || "";
+    setLeaderSlackUsername(slackUsername.startsWith("@") ? slackUsername.substring(1) : slackUsername);
+    setSlackBotToken(config.slackBotToken || "");
+    setSlackWebhookUrl(config.slackWebhookUrl || "");
+    setTrelloToDoListId(config.trelloToDoListId || "list-todo");
+    setTrelloInProgressListId(config.trelloInProgressListId || "list-inprogress");
+    setTrelloDoneListId(config.trelloDoneListId || "list-done");
+  }, [config]);
 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -134,6 +161,7 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
       leaderGithubUsername,
       leaderAvatarUrl,
       leaderEmail,
+      leaderBio,
       leaderSlackUsername: finalSlackUsername,
       slackBotToken,
       slackWebhookUrl
@@ -552,6 +580,17 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
                   onChange={(e) => setLeaderEmail(e.target.value)}
                   placeholder="Ej: lider@empresa.com"
                   className="w-full bg-gray-900 border border-gray-800 focus:border-indigo-500 rounded px-3 py-1.5 text-xs text-white placeholder-gray-650 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1">Biografía</label>
+                <textarea
+                  value={leaderBio}
+                  onChange={(e) => setLeaderBio(e.target.value)}
+                  placeholder="Una breve descripción..."
+                  className="w-full bg-gray-900 border border-gray-800 focus:border-indigo-500 rounded px-3 py-1.5 text-xs text-white placeholder-gray-650 focus:outline-none"
+                  rows={3}
                 />
               </div>
             </div>

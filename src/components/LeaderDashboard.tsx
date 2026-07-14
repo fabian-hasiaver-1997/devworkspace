@@ -99,8 +99,6 @@ export default function LeaderDashboard({
   const [activeChannel, setActiveChannel] = useState("#general");
   const [slackMessageText, setSlackMessageText] = useState("");
   const [isMobileChatOpen, setIsMobileChatOpen] = useState(false);
-  const [tempSlackUsername, setTempSlackUsername] = useState(config.leaderSlackUsername || "");
-  const [isSavingSlackUsername, setIsSavingSlackUsername] = useState(false);
   const [chatSending, setChatSending] = useState(false);
 
   const [hasUnread, setHasUnread] = useState(false);
@@ -150,42 +148,11 @@ export default function LeaderDashboard({
 
   // Sync temp username if config updates from backend
   useEffect(() => {
-    if (config.leaderSlackUsername) {
-      setTempSlackUsername(config.leaderSlackUsername);
-    }
-  }, [config.leaderSlackUsername]);
-
-  useEffect(() => {
     if (chatContainerRef.current) {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
   }, [messages, isMobileChatOpen, activeChannel]);
 
-  const handleSaveSlackUsername = async () => {
-    if (!tempSlackUsername.trim()) return;
-    setIsSavingSlackUsername(true);
-    let raw = tempSlackUsername.trim();
-    if (raw.startsWith("@")) {
-      raw = raw.substring(1);
-    }
-
-    const slackRegex = /^[a-zA-Z0-9._-]+$/;
-    if (!slackRegex.test(raw)) {
-      showWarningAlert("Formato Inválido", "El usuario de Slack solo puede contener letras, números, puntos, guiones y guiones bajos (sin espacios ni caracteres especiales).");
-      setIsSavingSlackUsername(false);
-      return;
-    }
-
-    const formatted = "@" + raw;
-    const success = await onSaveConfig({ leaderSlackUsername: formatted });
-    if (success) {
-      setTempSlackUsername(formatted);
-      showSuccessAlert("¡Guardado!", "Tu usuario de Slack ha sido actualizado correctamente.");
-    } else {
-      showErrorAlert("Error", "No se pudo actualizar el usuario de Slack.");
-    }
-    setIsSavingSlackUsername(false);
-  };
 
   const handleSendSlackMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -855,34 +822,8 @@ export default function LeaderDashboard({
               </p>
             </div>
 
-            <div className="w-full max-w-[240px] space-y-2">
-              <div className="relative flex items-center">
-                <span className="absolute left-2.5 text-xs font-semibold text-gray-500 font-mono">@</span>
-                <input
-                  type="text"
-                  placeholder="usuario_slack"
-                  value={tempSlackUsername.startsWith("@") ? tempSlackUsername.substring(1) : tempSlackUsername}
-                  onChange={(e) => {
-                    let val = e.target.value;
-                    if (val.startsWith("@")) val = val.substring(1);
-                    setTempSlackUsername(val);
-                  }}
-                  className="w-full bg-gray-950 border border-gray-800 focus:border-indigo-500 rounded-lg py-1.5 pl-6 pr-20 text-xs text-white placeholder-gray-650 focus:outline-none font-mono"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleSaveSlackUsername();
-                  }}
-                />
-                <button
-                  onClick={handleSaveSlackUsername}
-                  disabled={isSavingSlackUsername || !tempSlackUsername.trim()}
-                  className="absolute right-1 bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-800 disabled:text-gray-500 text-[10px] font-semibold text-white px-2.5 py-1 rounded-md transition cursor-pointer"
-                >
-                  {isSavingSlackUsername ? "Sinc..." : "Vincular"}
-                </button>
-              </div>
-              <p className="text-[9px] text-gray-500 italic">
-                Usa letras, números, puntos o guiones.
-              </p>
+            <div className="text-[11px] text-gray-400">
+              Por favor, configura tu usuario de Slack en los Ajustes del Líder.
             </div>
           </div>
         </div>
@@ -929,24 +870,6 @@ export default function LeaderDashboard({
               {chan}
             </button>
           ))}
-        </div>
-
-        {/* Connected user status */}
-        <div className="bg-gray-950/60 p-3 border-b border-gray-850/80">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-[10px] text-gray-400">
-              <span className="font-semibold text-gray-300">Usuario de Slack:</span>
-              <span className="font-mono bg-indigo-950/40 text-indigo-400 border border-indigo-900/30 px-1.5 py-0.5 rounded">
-                {config.leaderSlackUsername}
-              </span>
-            </div>
-            <button
-              onClick={() => onSaveConfig({ leaderSlackUsername: "" })}
-              className="text-[9px] text-gray-500 hover:text-red-400 font-mono underline cursor-pointer"
-            >
-              Desvincular
-            </button>
-          </div>
         </div>
 
         {/* Message stream */}

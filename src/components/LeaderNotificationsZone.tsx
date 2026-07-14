@@ -37,11 +37,11 @@ export default function LeaderNotificationsZone({ tasks, messages }: LeaderNotif
           <p className="text-xs text-gray-500 italic text-center">No hay notificaciones nuevas.</p>
         ) : (
           notifications.map(n => (
-            <div key={n.id} className="bg-gray-800 p-3 rounded flex gap-3 text-xs text-gray-200">
+            <div key={n.id} className="bg-gray-800 p-3 rounded flex gap-3 text-xs text-gray-200 overflow-hidden">
               {n.type === 'message' ? <MessageSquare className="w-4 h-4 text-blue-400 shrink-0" /> : <GitPullRequest className="w-4 h-4 text-emerald-400 shrink-0" />}
-              <div>
-                <div className="font-semibold text-gray-100">{n.title}</div>
-                <div className="text-gray-400 text-[10px]">{n.desc}</div>
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-gray-100 truncate">{n.title}</div>
+                <div className="text-gray-400 text-[10px] break-all">{n.desc}</div>
               </div>
             </div>
           ))
