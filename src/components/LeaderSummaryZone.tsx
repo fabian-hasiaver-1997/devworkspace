@@ -15,7 +15,8 @@ import {
   Layers,
   Clock
 } from "lucide-react";
-import { Task, WorkerProfile, AppConfig } from "../types";
+import { Task, WorkerProfile, AppConfig, ChatMessage } from "../types";
+import LeaderNotificationsZone from "./LeaderNotificationsZone";
 
 interface LeaderSummaryZoneProps {
   tasks: Task[];
@@ -36,6 +37,7 @@ interface LeaderSummaryZoneProps {
   dailyObjectives: Record<string, boolean>;
   onToggleObjective: (key: string) => void;
   setLeaderActiveZone: (zone: any) => void;
+  messages: ChatMessage[];
   
   // Kanban props
   taskSearchQuery: string;
@@ -78,6 +80,7 @@ export default function LeaderSummaryZone({
   dailyObjectives,
   onToggleObjective,
   setLeaderActiveZone,
+  messages,
   taskSearchQuery,
   setTaskSearchQuery,
   showCreateTask,
@@ -140,7 +143,7 @@ export default function LeaderSummaryZone({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* IA Sprint Analytics & Prediction Card (Mejora 18 & 1) */}
         <div className="bg-gray-900 border border-gray-800 p-5 rounded-2xl flex flex-col justify-between space-y-4 shadow-xl">
           <div className="space-y-1.5">
@@ -227,6 +230,11 @@ export default function LeaderSummaryZone({
               </div>
             ))}
           </div>
+        </div>
+
+        {/* Centro de Notificaciones en Tiempo Real */}
+        <div className="bg-gray-900 border border-gray-800 p-5 rounded-2xl flex flex-col justify-between shadow-xl min-h-[250px] lg:min-h-0">
+          <LeaderNotificationsZone tasks={tasks} messages={messages} />
         </div>
       </div>
 

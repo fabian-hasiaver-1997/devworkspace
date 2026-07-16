@@ -19,7 +19,8 @@ import {
   Server,
   RefreshCw,
   List,
-  Slack
+  Slack,
+  Download
 } from "lucide-react";
 import { AppConfig } from "../types";
 
@@ -51,6 +52,17 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
   });
   const [slackBotToken, setSlackBotToken] = useState(config.slackBotToken || "");
   const [slackWebhookUrl, setSlackWebhookUrl] = useState(config.slackWebhookUrl || "");
+
+  // Database Engine state variables
+  const [dbProvider, setDbProvider] = useState<"json" | "mysql" | "postgres" | "sqlite">(config.dbProvider || "json");
+  const [dbHost, setDbHost] = useState(config.dbHost || "localhost");
+  const [dbPort, setDbPort] = useState(config.dbPort || "3306");
+  const [dbUser, setDbUser] = useState(config.dbUser || "root");
+  const [dbPassword, setDbPassword] = useState(config.dbPassword || "");
+  const [dbName, setDbName] = useState(config.dbName || "devworkspace");
+
+  const [testingDb, setTestingDb] = useState(false);
+  const [dbTestResult, setDbTestResult] = useState<{ type: "success" | "error"; message: string } | null>(null);
   
   const [trelloToDoListId, setTrelloToDoListId] = useState(config.trelloToDoListId || "list-todo");
   const [trelloInProgressListId, setTrelloInProgressListId] = useState(config.trelloInProgressListId || "list-inprogress");
@@ -80,7 +92,24 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
     setTrelloToDoListId(config.trelloToDoListId || "list-todo");
     setTrelloInProgressListId(config.trelloInProgressListId || "list-inprogress");
     setTrelloDoneListId(config.trelloDoneListId || "list-done");
+
+    // Load Database configuration fields
+    setDbProvider(config.dbProvider || "json");
+    setDbHost(config.dbHost || "localhost");
+    setDbPort(config.dbPort || "3306");
+    setDbUser(config.dbUser || "root");
+    setDbPassword(config.dbPassword || "");
+    setDbName(config.dbName || "devworkspace");
   }, [config]);
+
+  const handleDownloadBackup = () => {
+    const link = document.createElement("a");
+    link.href = "/api/download-backup";
+    link.setAttribute("download", "devworkspace-backup.zip");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -164,7 +193,13 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
       leaderBio,
       leaderSlackUsername: finalSlackUsername,
       slackBotToken,
-      slackWebhookUrl
+      slackWebhookUrl,
+      dbProvider,
+      dbHost,
+      dbPort,
+      dbUser,
+      dbPassword,
+      dbName
     });
 
     setSaving(false);
@@ -702,6 +737,244 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
                   className="w-full bg-gray-900 border border-gray-800 focus:border-indigo-500 rounded px-3 py-1.5 text-xs text-white placeholder-gray-650 focus:outline-none font-mono"
                 />
               </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Dynamic Database Configuration Engine */}
+        <div className="bg-gray-950/30 p-5 rounded-xl border border-gray-800 space-y-4">
+          <div className="flex items-center justify-between border-b border-gray-800/60 pb-2">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Server className="w-4 h-4 text-cyan-400" /> Servidor de Base de Datos Preferida
+            </h3>
+            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-cyan-950/40 text-cyan-400 border border-cyan-900/50">
+              MODULAR
+            </span>
+          </div>
+
+          <div className="space-y-4">
+            <p className="text-xs text-gray-300">
+              Configura el motor de base de datos predilecto para tu entorno corporativo. Elige la base de datos ideal para el almacenamiento persistente de tu equipo de desarrollo.
+            </p>
+
+            {/* Provider Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              {[
+                {
+                  id: "json",
+                  name: "JSON Portable",
+                  desc: "Sin servidor. Almacenamiento rápido en archivo local.",
+                  badge: "Fácil & Portable",
+                  color: "border-indigo-500/40 text-indigo-400 bg-indigo-950/20",
+                },
+                {
+                  id: "mysql",
+                  name: "MySQL / MariaDB",
+                  desc: "Base de datos relacional robusta en red.",
+                  badge: "Recomendado",
+                  color: "border-emerald-500/40 text-emerald-400 bg-emerald-950/20",
+                },
+                {
+                  id: "postgres",
+                  name: "PostgreSQL",
+                  desc: "Enterprise relacional con alta extensibilidad.",
+                  badge: "Corporativo",
+                  color: "border-blue-500/40 text-blue-400 bg-blue-950/20",
+                },
+                {
+                  id: "sqlite",
+                  name: "SQLite Local",
+                  desc: "Base de datos relacional ligera sin servidor.",
+                  badge: "Sin Configuración",
+                  color: "border-amber-500/40 text-amber-400 bg-amber-950/20",
+                },
+              ].map((prov) => {
+                const isSelected = dbProvider === prov.id;
+                return (
+                  <button
+                    key={prov.id}
+                    type="button"
+                    onClick={() => {
+                      setDbProvider(prov.id as any);
+                      // Set default ports
+                      if (prov.id === "postgres") setDbPort("5432");
+                      if (prov.id === "mysql") setDbPort("3306");
+                      setDbTestResult(null);
+                    }}
+                    className={`flex flex-col text-left p-3 rounded-xl border transition duration-200 cursor-pointer ${
+                      isSelected
+                        ? `${prov.color} ring-1 ring-cyan-500/50`
+                        : "bg-gray-900/40 border-gray-800 text-gray-400 hover:border-gray-700"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full mb-1">
+                      <span className="text-xs font-bold text-white">{prov.name}</span>
+                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-gray-950 border border-gray-800 text-gray-400">
+                        {prov.badge}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-gray-400 leading-tight">{prov.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Dynamic Credentials Area */}
+            {dbProvider !== "json" && dbProvider !== "sqlite" ? (
+              <div className="bg-gray-950/60 p-4 rounded-xl border border-gray-850 grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-gray-450 uppercase tracking-wider">Host / Hostname</label>
+                  <input
+                    type="text"
+                    value={dbHost}
+                    onChange={(e) => setDbHost(e.target.value)}
+                    placeholder="localhost o db.example.com"
+                    className="w-full bg-gray-900 border border-gray-850 rounded px-3 py-1.5 text-xs text-white placeholder-gray-700 focus:outline-none focus:border-cyan-500 font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-gray-450 uppercase tracking-wider">Puerto</label>
+                  <input
+                    type="text"
+                    value={dbPort}
+                    onChange={(e) => setDbPort(e.target.value)}
+                    placeholder={dbProvider === "postgres" ? "5432" : "3306"}
+                    className="w-full bg-gray-900 border border-gray-850 rounded px-3 py-1.5 text-xs text-white placeholder-gray-700 focus:outline-none focus:border-cyan-500 font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-gray-450 uppercase tracking-wider">Nombre de Base de Datos</label>
+                  <input
+                    type="text"
+                    value={dbName}
+                    onChange={(e) => setDbName(e.target.value)}
+                    placeholder="devworkspace"
+                    className="w-full bg-gray-900 border border-gray-850 rounded px-3 py-1.5 text-xs text-white placeholder-gray-700 focus:outline-none focus:border-cyan-500 font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-gray-450 uppercase tracking-wider">Usuario / User</label>
+                  <input
+                    type="text"
+                    value={dbUser}
+                    onChange={(e) => setDbUser(e.target.value)}
+                    placeholder="root"
+                    className="w-full bg-gray-900 border border-gray-850 rounded px-3 py-1.5 text-xs text-white placeholder-gray-700 focus:outline-none focus:border-cyan-500 font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1 md:col-span-2">
+                  <label className="block text-[10px] font-bold text-gray-450 uppercase tracking-wider">Contraseña / Password</label>
+                  <input
+                    type="password"
+                    value={dbPassword}
+                    onChange={(e) => setDbPassword(e.target.value)}
+                    placeholder="••••••••••••••••"
+                    className="w-full bg-gray-900 border border-gray-850 rounded px-3 py-1.5 text-xs text-white placeholder-gray-700 focus:outline-none focus:border-cyan-500 font-mono"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="bg-gray-950/60 p-4 rounded-xl border border-gray-850 flex items-start gap-3">
+                <Info className="w-5 h-5 text-indigo-400 shrink-0 mt-0.5" />
+                <div className="text-[11px] text-gray-400 leading-relaxed">
+                  <span className="font-semibold text-white uppercase tracking-wider block mb-1">
+                    Modo Local Zero-Configuración Habilitado
+                  </span>
+                  No se requieren servidores externos. Todos los datos como perfiles, tareas, logs y mensajes de chat se guardarán de forma local y segura en un archivo estructurado en tiempo real. ¡Ideal para despliegues portátiles y sandboxing!
+                </div>
+              </div>
+            )}
+
+            {/* Test Connection Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <button
+                type="button"
+                disabled={testingDb}
+                onClick={async () => {
+                  setTestingDb(true);
+                  setDbTestResult(null);
+                  try {
+                    const response = await fetch("/api/database/test", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        dbProvider,
+                        dbHost,
+                        dbPort,
+                        dbUser,
+                        dbPassword,
+                        dbName,
+                      }),
+                    });
+                    const resData = await response.json();
+                    if (response.ok && resData.success) {
+                      setDbTestResult({ type: "success", message: resData.message });
+                    } else {
+                      setDbTestResult({ type: "error", message: resData.message || "Error desconocido al intentar conectar." });
+                    }
+                  } catch (err: any) {
+                    setDbTestResult({ type: "error", message: `Error de red: ${err.message}` });
+                  } finally {
+                    setTestingDb(false);
+                  }
+                }}
+                className="bg-cyan-600/10 hover:bg-cyan-600/20 text-cyan-400 hover:text-cyan-300 border border-cyan-900/50 hover:border-cyan-800 text-xs font-semibold py-1.5 px-4 rounded-lg flex items-center gap-1.5 transition cursor-pointer"
+              >
+                {testingDb ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Probando...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5" /> Probar Conexión en Caliente
+                  </>
+                )}
+              </button>
+
+              {dbTestResult && (
+                <div
+                  className={`text-xs px-3 py-1.5 rounded-lg border font-mono flex items-center gap-1.5 max-w-md ${
+                    dbTestResult.type === "success"
+                      ? "bg-emerald-950/40 text-emerald-400 border-emerald-900/40"
+                      : "bg-red-950/40 text-red-400 border-red-900/40"
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${dbTestResult.type === "success" ? "bg-emerald-400" : "bg-red-400"}`} />
+                  <span className="truncate">{dbTestResult.message}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Backup and Project Export Section */}
+        <div className="bg-gray-950/30 p-5 rounded-xl border border-gray-800 space-y-4">
+          <div className="flex items-center justify-between border-b border-gray-800/60 pb-2">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Download className="w-4 h-4 text-indigo-400" /> Respaldo y Copias de Seguridad (Backup)
+            </h3>
+            <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-indigo-950 text-indigo-400 border border-indigo-900/50">
+              PRODUCCIÓN
+            </span>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-xs text-gray-300 font-medium">Exporta tu espacio de trabajo de desarrollo actual como un paquete ZIP completo</p>
+            <p className="text-[11px] text-gray-400 leading-relaxed">
+              Descarga una copia de seguridad recursiva de todos tus repositorios locales virtuales, registros de commits, estado de las tareas, y archivos del workspace. Este ZIP excluye archivos pesados temporales de Node.js o dependencias (como <code>node_modules</code> y carpetas de build) para garantizar una exportación ligera, lista para restaurar o desplegar en cualquier otro servidor.
+            </p>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={handleDownloadBackup}
+                className="bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 hover:text-indigo-300 border border-indigo-900/50 hover:border-indigo-800 text-xs font-semibold py-2 px-4 rounded-lg flex items-center gap-2 transition cursor-pointer shadow-lg shadow-indigo-600/5 hover:shadow-indigo-600/10"
+              >
+                <Download className="w-3.5 h-3.5" /> Descargar Copia de Seguridad (.zip)
+              </button>
             </div>
           </div>
         </div>

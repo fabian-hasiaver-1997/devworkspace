@@ -295,8 +295,47 @@ export default function LeaderDashboard({
   const [newProjTech, setNewProjTech] = useState("");
   const [newProjRole, setNewProjRole] = useState("Líder de Proyecto");
 
-  // Active Leader Command Center Zone/Tab: "resumen" | "alertas" | "equipo" | "actividad" | "metricas"
-  const [leaderActiveZone, setLeaderActiveZone] = useState<"resumen" | "alertas" | "equipo" | "actividad" | "metricas">("resumen");
+  // Active Leader Command Center Zone/Tab: "resumen" | "alertas" | "equipo" | "actividad" | "metricas" | "buzon"
+  const [leaderActiveZone, setLeaderActiveZone] = useState<"resumen" | "alertas" | "equipo" | "actividad" | "metricas" | "buzon">("resumen");
+
+  // Virtual Mailbox States
+  const [outboxEmails, setOutboxEmails] = useState<any[]>([]);
+  const [selectedEmail, setSelectedEmail] = useState<any | null>(null);
+  const [loadingEmails, setLoadingEmails] = useState(false);
+  const [emailSearchQuery, setEmailSearchQuery] = useState("");
+  const [emailViewMode, setEmailViewMode] = useState<"html" | "text">("html");
+
+  const fetchOutboxEmails = async () => {
+    setLoadingEmails(true);
+    try {
+      const res = await fetch("/api/email-outbox");
+      if (res.ok) {
+        const data = await res.json();
+        const loaded = data.emails || [];
+        const reversed = [...loaded].reverse();
+        setOutboxEmails(reversed);
+        if (reversed.length > 0) {
+          setSelectedEmail((prevSelected: any) => {
+            if (prevSelected) {
+              const stillExists = reversed.find((e: any) => e.id === prevSelected.id);
+              if (stillExists) return stillExists;
+            }
+            return reversed[0];
+          });
+        }
+      }
+    } catch (err) {
+      console.error("Error fetching outbox emails:", err);
+    } finally {
+      setLoadingEmails(false);
+    }
+  };
+
+  useEffect(() => {
+    if (leaderActiveZone === "buzon") {
+      fetchOutboxEmails();
+    }
+  }, [leaderActiveZone]);
 
   // AI Assistant states
   const [aiReport, setAiReport] = useState<string>("");
@@ -1123,7 +1162,8 @@ export default function LeaderDashboard({
           { id: "alertas", label: `Alertas (${detectedAlerts.filter(a => a.id !== "alert-ok").length})`, icon: <AlertTriangle className="w-4 h-4 text-amber-400" /> },
           { id: "equipo", label: "Equipo y Carga", icon: <Users className="w-4 h-4 text-emerald-400" /> },
           { id: "actividad", label: "Actividad en Vivo", icon: <Activity className="w-4 h-4 text-blue-400" /> },
-          { id: "metricas", label: "Métricas y Plan", icon: <PieChart className="w-4 h-4 text-pink-400" /> }
+          { id: "metricas", label: "Métricas y Plan", icon: <PieChart className="w-4 h-4 text-pink-400" /> },
+          { id: "buzon", label: "Auditoría de Emails", icon: <Mail className="w-4 h-4 text-purple-400" /> }
         ].map(zone => {
           const isActive = leaderActiveZone === zone.id;
           return (
@@ -1143,42 +1183,7 @@ export default function LeaderDashboard({
         })}
       </div>
 
-      {/* Main Content Layout */}
-      <div className="flex flex-col xl:flex-row gap-6 xl:gap-8 min-w-0">
-        {/* Left Sidebar */}
-        <aside className="w-full xl:w-64 flex-shrink-0 space-y-4 min-w-0">
-          {/* Notifications Zone */}
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] flex flex-col w-full min-w-0 overflow-hidden">
-            <LeaderNotificationsZone tasks={tasks} messages={messages} />
-          </div>
-          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Bugs]</div>
-          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Bloqueos]</div>
-        </aside>
 
-        {/* Main Content */}
-        <main className="flex-1 space-y-4 min-w-0 w-full">
-          {/* Tasks Zone */}
-          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 shadow-lg shadow-black/10 h-[250px] flex flex-col w-full min-w-0 overflow-hidden">
-            <LeaderTasksZone tasks={tasks} />
-          </div>
-          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Terminal]</div>
-          <LeaderActivityZone logs={logs} messages={messages} logSearchQuery={logSearchQuery} setLogSearchQuery={setLogSearchQuery} />
-        </main>
-
-        {/* Right Sidebar */}
-        <aside className="w-full xl:w-64 flex-shrink-0 space-y-4 min-w-0">
-          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[IA Assistant]</div>
-          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Git Panel]</div>
-          <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Pull Requests]</div>
-        </aside>
-      </div>
-
-      {/* Bottom Zone */}
-      <div className="grid grid-cols-3 gap-6">
-        <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Logs]</div>
-        <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Consola]</div>
-        <div className="min-h-[128px] bg-gray-900 border border-gray-800 rounded-lg flex items-center justify-center text-xs text-gray-500 italic p-4">[Productividad]</div>
-      </div>
 
 
       {/* Notifications banner */}
@@ -1595,6 +1600,7 @@ export default function LeaderDashboard({
                   dailyObjectives={dailyObjectives}
                   onToggleObjective={handleToggleObjective}
                   setLeaderActiveZone={setLeaderActiveZone}
+                  messages={messages}
                   taskSearchQuery={taskSearchQuery}
                   setTaskSearchQuery={setTaskSearchQuery}
                   showCreateTask={showCreateTask}
@@ -1676,6 +1682,159 @@ export default function LeaderDashboard({
                   aiReport={aiReport}
                   fetchLeaderAiAssist={fetchLeaderAiAssist}
                 />
+              )}
+
+              {leaderActiveZone === "buzon" && (
+                <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 space-y-6 shadow-xl relative overflow-hidden">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-850/60 pb-4">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold text-purple-400 uppercase tracking-widest flex items-center gap-1.5 font-mono">
+                        <Mail className="w-3.5 h-3.5" /> Buzón Virtual de Auditoría
+                      </span>
+                      <h4 className="text-sm font-semibold text-white">Auditoría en Tiempo Real de Correos Despachados</h4>
+                      <p className="text-[11px] text-gray-450 leading-relaxed max-w-2xl font-sans">
+                        Inspecciona el diseño HTML, texto plano y destinatarios de los correos automáticos enviados por el servidor (bienvenida, invitaciones, aprobaciones o recuperación de contraseña).
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={fetchOutboxEmails}
+                        disabled={loadingEmails}
+                        className="px-3 py-1.5 rounded-lg bg-gray-950 border border-gray-800 hover:border-gray-700 text-gray-300 hover:text-white transition font-semibold text-xs flex items-center gap-1.5 cursor-pointer font-sans"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${loadingEmails ? "animate-spin" : ""}`} />
+                        Actualizar Buzón
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Main content grid */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-h-[450px]">
+                    {/* Left List of Emails */}
+                    <div className="lg:col-span-4 border border-gray-850 bg-gray-950/20 rounded-xl overflow-hidden flex flex-col h-[450px]">
+                      {/* Search bar inside list */}
+                      <div className="p-3 bg-gray-950/60 border-b border-gray-850/60 relative">
+                        <Search className="absolute left-6 top-5 w-3.5 h-3.5 text-gray-500" />
+                        <input
+                          type="text"
+                          placeholder="Filtrar por destinatario..."
+                          value={emailSearchQuery}
+                          onChange={(e) => setEmailSearchQuery(e.target.value)}
+                          className="w-full bg-gray-950 border border-gray-850 focus:border-indigo-500 text-xs text-white placeholder-gray-650 rounded-xl pl-9 pr-4 py-2 focus:outline-none font-sans"
+                        />
+                      </div>
+
+                      {/* List content */}
+                      <div className="flex-1 overflow-y-auto p-2 space-y-1">
+                        {loadingEmails ? (
+                          <div className="flex flex-col items-center justify-center h-full text-xs text-gray-500 font-mono gap-2">
+                            <RefreshCw className="w-4 h-4 animate-spin text-purple-400" />
+                            Cargando correos...
+                          </div>
+                        ) : outboxEmails.filter(e => 
+                          e.to.toLowerCase().includes(emailSearchQuery.toLowerCase()) || 
+                          e.subject.toLowerCase().includes(emailSearchQuery.toLowerCase())
+                        ).length === 0 ? (
+                          <div className="flex flex-col items-center justify-center h-full text-center p-4">
+                            <span className="text-gray-600 text-lg mb-2">✉</span>
+                            <p className="text-xs text-gray-500 italic font-sans">No hay correos en este momento.</p>
+                          </div>
+                        ) : (
+                          outboxEmails
+                            .filter(e => 
+                              e.to.toLowerCase().includes(emailSearchQuery.toLowerCase()) || 
+                              e.subject.toLowerCase().includes(emailSearchQuery.toLowerCase())
+                            )
+                            .map((email) => {
+                              const isSelected = selectedEmail?.id === email.id;
+                              return (
+                                <button
+                                  key={email.id}
+                                  onClick={() => setSelectedEmail(email)}
+                                  className={`w-full text-left p-3 rounded-lg border text-xs transition flex flex-col gap-1.5 cursor-pointer ${
+                                    isSelected
+                                      ? "bg-purple-950/20 border-purple-900/60 text-white"
+                                      : "bg-transparent border-transparent hover:bg-gray-950/40 text-gray-350"
+                                  }`}
+                                >
+                                  <div className="flex justify-between items-start gap-2">
+                                    <span className="font-semibold truncate text-white">{email.to}</span>
+                                    <span className="text-[9px] text-gray-500 font-mono flex-shrink-0">
+                                      {new Date(email.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] font-medium text-gray-300 truncate">{email.subject}</div>
+                                </button>
+                              );
+                            })
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Right Details Pane */}
+                    <div className="lg:col-span-8 border border-gray-850 bg-gray-950/40 rounded-xl overflow-hidden flex flex-col h-[450px]">
+                      {selectedEmail ? (
+                        <div className="flex flex-col h-full">
+                          {/* Email Header */}
+                          <div className="p-4 bg-gray-950/70 border-b border-gray-850/60 space-y-2 flex-shrink-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="text-gray-400">Destinatario: <strong className="text-white font-mono">{selectedEmail.to}</strong></span>
+                              <span className="text-gray-500 font-mono">
+                                {new Date(selectedEmail.sentAt).toLocaleString()}
+                              </span>
+                            </div>
+                            <h3 className="text-sm font-bold text-white tracking-tight">{selectedEmail.subject}</h3>
+                            
+                            {/* View mode buttons */}
+                            <div className="flex border-t border-gray-850/60 pt-2 gap-2">
+                              <button
+                                onClick={() => setEmailViewMode("html")}
+                                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase transition ${
+                                  emailViewMode === "html"
+                                    ? "bg-purple-950 text-purple-400 border border-purple-900/50"
+                                    : "bg-transparent text-gray-500 hover:text-gray-300"
+                                }`}
+                              >
+                                Vista HTML (Render)
+                              </button>
+                              <button
+                                onClick={() => setEmailViewMode("text")}
+                                className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase transition ${
+                                  emailViewMode === "text"
+                                    ? "bg-purple-950 text-purple-400 border border-purple-900/50"
+                                    : "bg-transparent text-gray-500 hover:text-gray-300"
+                                }`}
+                              >
+                                Texto Plano (Audit)
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Email Content Frame */}
+                          <div className="flex-1 p-4 overflow-y-auto bg-gray-950/20">
+                            {emailViewMode === "html" ? (
+                              <div className="rounded-xl border border-gray-800 bg-white p-6 max-w-2xl mx-auto overflow-hidden shadow-lg text-gray-800">
+                                <div dangerouslySetInnerHTML={{ __html: selectedEmail.html }} />
+                              </div>
+                            ) : (
+                              <pre className="font-mono text-xs text-gray-300 bg-gray-950 p-4 rounded-xl border border-gray-850 leading-relaxed whitespace-pre-wrap max-w-full overflow-x-auto">
+                                {selectedEmail.text}
+                              </pre>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center h-full text-center space-y-3">
+                          <div className="p-3 bg-gray-950 border border-gray-850 rounded-full text-gray-600">
+                            <Mail className="w-6 h-6" />
+                          </div>
+                          <p className="text-xs text-gray-500 italic">Selecciona un correo de la lista de auditoría para ver su contenido.</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
               )}
             </motion.div>
           </AnimatePresence>

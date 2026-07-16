@@ -36,6 +36,7 @@ export default function WorkerConfigPanel({ worker, onRefreshState, onBack }: Wo
   const [avatarUrl, setAvatarUrl] = useState(worker.avatarUrl || "");
   const [specialty, setSpecialty] = useState(worker.specialty || "Fullstack Developer");
   const [status, setStatus] = useState<"available" | "busy" | "away">(worker.status || "available");
+  const [favoriteIde, setFavoriteIde] = useState<"vscode" | "cursor" | "webstorm" | "terminal">(worker.favoriteIde || "vscode");
   const [bio, setBio] = useState(worker.bio || "");
   const [saving, setSaving] = useState(false);
 
@@ -48,6 +49,7 @@ export default function WorkerConfigPanel({ worker, onRefreshState, onBack }: Wo
     setAvatarUrl(worker.avatarUrl || "");
     setSpecialty(worker.specialty || "Fullstack Developer");
     setStatus(worker.status || "available");
+    setFavoriteIde(worker.favoriteIde || "vscode");
     setBio(worker.bio || "");
   }, [worker]);
 
@@ -68,6 +70,7 @@ export default function WorkerConfigPanel({ worker, onRefreshState, onBack }: Wo
           avatarUrl,
           specialty,
           status,
+          favoriteIde,
           bio
         })
       });
@@ -203,6 +206,21 @@ export default function WorkerConfigPanel({ worker, onRefreshState, onBack }: Wo
               <option value="away">Ausente</option>
             </select>
           </div>
+
+          <div className="space-y-1">
+            <label className="block text-[10px] font-bold text-gray-500 uppercase">IDE Favorito (Deep Linking)</label>
+            <select
+              value={favoriteIde}
+              onChange={(e) => setFavoriteIde(e.target.value as any)}
+              className="w-full bg-gray-950 border border-gray-800 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+            >
+              <option value="vscode">Visual Studio Code (vscode://)</option>
+              <option value="cursor">Cursor AI (cursor://)</option>
+              <option value="webstorm">WebStorm (jetbrains://)</option>
+              <option value="terminal">Terminal / Consola (Comando Git)</option>
+            </select>
+          </div>
+
           <div className="space-y-1 md:col-span-2">
             <label className="block text-[10px] font-bold text-gray-500 uppercase">Biografía</label>
             <textarea

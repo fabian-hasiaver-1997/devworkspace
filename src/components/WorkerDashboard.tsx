@@ -85,6 +85,9 @@ export default function WorkerDashboard({
 
   // Keep state in sync with chosen developer profile
   React.useEffect(() => {
+    if (activeWorker.favoriteIde) {
+      setFavoriteIde(activeWorker.favoriteIde);
+    }
     const stored = localStorage.getItem(`ide_conn_${activeWorkerId}`);
     if (stored) {
       try {
@@ -99,7 +102,7 @@ export default function WorkerDashboard({
         terminal: { linked: false, sshKeyName: "", gitEmail: "", gitName: "" }
       });
     }
-  }, [activeWorkerId, activeWorker.githubUsername, activeWorker.name]);
+  }, [activeWorkerId, activeWorker.githubUsername, activeWorker.name, activeWorker.favoriteIde]);
 
   const handleUpdateIdeConnection = (ide: string, fields: any) => {
     const updated = {
@@ -457,9 +460,19 @@ export default function WorkerDashboard({
                 >
                   <button
                     onClick={() => {
-                      setFavoriteIde(ide.id as IdeType);
-                      setEditingIde(ide.id);
-                      if (ide.id === "vscode" && selectedTask) {
+                      const newIde = ide.id as IdeType;
+                      setFavoriteIde(newIde);
+                      setEditingIde(newIde);
+                      // Instantly sync IDE selection to backend!
+                      fetch("/api/workers", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ ...activeWorker, favoriteIde: newIde })
+                      }).then(res => {
+                        if (res.ok && onRefreshState) onRefreshState();
+                      });
+
+                      if (newIde === "vscode" && selectedTask) {
                         const isTouch = "ontouchstart" in window || navigator.maxTouchPoints > 0;
                         if (isTouch) {
                           navigator.clipboard.writeText(getDeepLink(selectedTask));

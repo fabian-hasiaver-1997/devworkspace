@@ -27,6 +27,12 @@ export interface AppConfig {
   slackBotToken?: string;
   slackWebhookUrl?: string;
   leaderBio?: string;
+  dbProvider?: "json" | "mysql" | "postgres" | "sqlite";
+  dbHost?: string;
+  dbPort?: string;
+  dbUser?: string;
+  dbPassword?: string;
+  dbName?: string;
 }
 
 export interface ChatMessage {

@@ -94,7 +94,7 @@ async function generateContentWithRetry(params: {
 
 import { InMemoryUserRepository } from "./server/repositories/UserRepository";
 import { hashPassword, comparePassword, generateToken } from "./server/services/authService";
-import { initDb, syncStateToMysql, isDbConnected, loadStateFromMysql, getPool } from "./server/db";
+import { initDb, syncStateToMysql, isDbConnected, loadStateFromMysql, getPool, testDbConnection } from "./server/db";
 import { sendApprovalEmail, sendProjectLeaderRegistrationEmail, sendDeveloperRegistrationEmail, sendPasswordRecoveryEmail, auditEmails } from "./server/services/emailService.js";
 
 const userRepository = new InMemoryUserRepository();
@@ -253,6 +253,16 @@ app.post("/api/auth/reset-password", async (req, res) => {
 // Expose email outbox logs for auditing/monitoring delivery
 app.get("/api/email-outbox", (req, res) => {
   res.json({ success: true, emails: auditEmails });
+});
+
+// Test Connection for Preferred Database Engine
+app.post("/api/database/test", async (req, res) => {
+  try {
+    const result = await testDbConnection(req.body);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: `Error al probar conexión: ${err.message}` });
+  }
 });
 
 // Initialize Default State
@@ -1976,9 +1986,13 @@ No inventes datos ficticios, básate estrictamente en los datos reales proporcio
 
 // Setup Vite & App Server routing
 async function startServer() {
-  // Initialize MySQL Database Pool and schemas
+  // Initialize modular Database and schemas
   try {
-    await initDb();
+    // Load the state first to retrieve any saved dbProvider settings
+    const seedState = loadState();
+    globalState = seedState;
+
+    await initDb(seedState.config);
     if (isDbConnected()) {
       const dbState = await loadStateFromMysql();
       if (dbState) {
@@ -1988,13 +2002,10 @@ async function startServer() {
         fs.writeFileSync(DB_FILE, JSON.stringify(globalState, null, 2), "utf-8");
       } else {
         console.log("[DB] MySQL database is empty. Seeding from local file...");
-        const seedState = loadState();
-        globalState = seedState;
         await syncStateToMysql(seedState);
       }
     } else {
-      console.warn("[DB] MySQL not connected. Using local JSON file as primary state.");
-      globalState = loadState();
+      console.log("[DB] Database is using local JSON sandbox or DB is not connected.");
     }
   } catch (err) {
     console.error("[DB] Initial DB setup failed:", err);

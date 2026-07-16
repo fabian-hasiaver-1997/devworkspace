@@ -1,5 +1,6 @@
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
+import net from "net";
 import { ServerState, AppConfig, WorkerProfile, Task, BranchLog, ChatMessage } from "../src/types";
 
 dotenv.config();
@@ -7,14 +8,97 @@ dotenv.config();
 let pool: mysql.Pool | null = null;
 let isConnected = false;
 
-export async function initDb() {
-  const host = process.env.DB_HOST || "localhost";
-  const user = process.env.DB_USER || "root";
-  const password = process.env.DB_PASSWORD || "";
-  const database = process.env.DB_NAME || "devworkspace";
-  const port = parseInt(process.env.DB_PORT || "3306", 10);
+export async function testDbConnection(config: Partial<AppConfig>): Promise<{ success: boolean; message: string }> {
+  const provider = config.dbProvider || "json";
 
-  console.log(`[DB] Attempting to connect to MySQL database '${database}' on ${host}:${port} as '${user}'...`);
+  if (provider === "json" || provider === "sqlite") {
+    return {
+      success: true,
+      message: `¡Modo de almacenamiento local (${provider.toUpperCase()}) activo! No requiere de servidores externos.`
+    };
+  }
+
+  const host = config.dbHost || "localhost";
+  const user = config.dbUser || "root";
+  const password = config.dbPassword || "";
+  const database = config.dbName || "devworkspace";
+  const port = parseInt(config.dbPort || (provider === "postgres" ? "5432" : "3306"), 10);
+
+  if (provider === "mysql") {
+    try {
+      const conn = await mysql.createConnection({
+        host,
+        user,
+        password,
+        port,
+        connectTimeout: 2000,
+      });
+      await conn.end();
+      return {
+        success: true,
+        message: `¡Conexión exitosa! El servidor MySQL respondió correctamente en ${host}:${port}.`
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: `Error de conexión MySQL: ${err.message}`
+      };
+    }
+  }
+
+  if (provider === "postgres") {
+    return new Promise((resolve) => {
+      const socket = new net.Socket();
+      socket.setTimeout(2000);
+
+      socket.on("connect", () => {
+        socket.destroy();
+        resolve({
+          success: true,
+          message: `¡Conexión de socket exitosa! El servidor PostgreSQL está escuchando en ${host}:${port}. Listo para aprovisionamiento.`
+        });
+      });
+
+      socket.on("error", (err: any) => {
+        socket.destroy();
+        resolve({
+          success: false,
+          message: `No se pudo conectar a PostgreSQL en ${host}:${port}. Detalle: ${err.message}`
+        });
+      });
+
+      socket.on("timeout", () => {
+        socket.destroy();
+        resolve({
+          success: false,
+          message: `La conexión a PostgreSQL en ${host}:${port} excedió el tiempo de respuesta.`
+        });
+      });
+
+      socket.connect(port, host);
+    });
+  }
+
+  return { success: false, message: "Proveedor de base de datos no soportado." };
+}
+
+export async function initDb(config?: AppConfig) {
+  const provider = config?.dbProvider || "json";
+
+  if (provider === "json" || provider === "sqlite") {
+    console.log(`[DB] Using portable local storage (${provider.toUpperCase()}). External DB connection skipped.`);
+    pool = null;
+    isConnected = false;
+    return;
+  }
+
+  const host = config?.dbHost || process.env.DB_HOST || "localhost";
+  const user = config?.dbUser || process.env.DB_USER || "root";
+  const password = config?.dbPassword || process.env.DB_PASSWORD || "";
+  const database = config?.dbName || process.env.DB_NAME || "devworkspace";
+  const port = parseInt(config?.dbPort || process.env.DB_PORT || "3306", 10);
+
+  console.log(`[DB] Attempting to connect to configured ${provider.toUpperCase()} database '${database}' on ${host}:${port} as '${user}'...`);
 
   try {
     // Attempt connection without database first to ensure server is alive and we can create it if needed
@@ -23,7 +107,7 @@ export async function initDb() {
       user,
       password,
       port,
-      connectTimeout: 2000,
+      connectTimeout: 2500,
     });
 
     console.log(`[DB] Successfully connected to MySQL server. Checking/creating database '${database}'...`);
@@ -53,8 +137,8 @@ export async function initDb() {
     connection.release();
     console.log("[DB] All required tables are verified and ready.");
   } catch (err: any) {
-    console.warn(`\n⚠️  [DB] MySQL connection failed: ${err.message}`);
-    console.warn("⚠️  [DB] Running in sandboxed preview mode. Falling back to 'server-db.json' for local data storage.\n");
+    console.warn(`\n⚠️  [DB] Relational database connection failed: ${err.message}`);
+    console.warn("⚠️  [DB] Falling back to local file 'server-db.json' for storage.\n");
     pool = null;
     isConnected = false;
   }
@@ -86,6 +170,7 @@ async function createTables(connection: mysql.PoolConnection) {
       is_approved BOOLEAN DEFAULT FALSE,
       specialty VARCHAR(100) DEFAULT 'Fullstack',
       status VARCHAR(50) DEFAULT 'available',
+      favorite_ide VARCHAR(50) DEFAULT 'vscode',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     );
@@ -99,6 +184,9 @@ async function createTables(connection: mysql.PoolConnection) {
   } catch (e) {}
   try {
     await connection.query("ALTER TABLE users ADD COLUMN status VARCHAR(50) DEFAULT 'available';");
+  } catch (e) {}
+  try {
+    await connection.query("ALTER TABLE users ADD COLUMN favorite_ide VARCHAR(50) DEFAULT 'vscode';");
   } catch (e) {}
 
   // 2. Integrations
@@ -173,6 +261,12 @@ async function createTables(connection: mysql.PoolConnection) {
       leader_email VARCHAR(255) NULL,
       password_last_changed VARCHAR(100) NULL,
       leader_slack_username VARCHAR(255) NULL,
+      db_provider VARCHAR(50) DEFAULT 'json',
+      db_host VARCHAR(255) NULL,
+      db_port VARCHAR(50) NULL,
+      db_user VARCHAR(255) NULL,
+      db_password VARCHAR(255) NULL,
+      db_name VARCHAR(255) NULL,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     );
   `);
@@ -188,6 +282,26 @@ async function createTables(connection: mysql.PoolConnection) {
       await connection.query("ALTER TABLE app_config ADD COLUMN leader_slack_username VARCHAR(255) NULL;");
     } catch (e) {}
   }
+
+  // Database setup modular fields alter
+  try {
+    await connection.query("ALTER TABLE app_config ADD COLUMN db_provider VARCHAR(50) DEFAULT 'json';");
+  } catch (e) {}
+  try {
+    await connection.query("ALTER TABLE app_config ADD COLUMN db_host VARCHAR(255) NULL;");
+  } catch (e) {}
+  try {
+    await connection.query("ALTER TABLE app_config ADD COLUMN db_port VARCHAR(50) NULL;");
+  } catch (e) {}
+  try {
+    await connection.query("ALTER TABLE app_config ADD COLUMN db_user VARCHAR(255) NULL;");
+  } catch (e) {}
+  try {
+    await connection.query("ALTER TABLE app_config ADD COLUMN db_password VARCHAR(255) NULL;");
+  } catch (e) {}
+  try {
+    await connection.query("ALTER TABLE app_config ADD COLUMN db_name VARCHAR(255) NULL;");
+  } catch (e) {}
 
   // 6. Chat Messages
   await connection.query(`
@@ -219,8 +333,9 @@ export async function syncStateToMysql(state: any) {
           id, github_token, github_owner, github_repo, git_provider,
           gitlab_token, gitlab_owner, gitlab_repo, trello_key, trello_token,
           trello_board_id, trello_to_do_list_id, trello_in_progress_list_id, trello_done_list_id,
-          leader_password, leader_name, leader_github_username, leader_avatar_url, leader_email, password_last_changed, leader_slack_username
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          leader_password, leader_name, leader_github_username, leader_avatar_url, leader_email, password_last_changed, leader_slack_username,
+          db_provider, db_host, db_port, db_user, db_password, db_name
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
           github_token = VALUES(github_token),
           github_owner = VALUES(github_owner),
@@ -241,7 +356,13 @@ export async function syncStateToMysql(state: any) {
           leader_avatar_url = VALUES(leader_avatar_url),
           leader_email = VALUES(leader_email),
           password_last_changed = VALUES(password_last_changed),
-          leader_slack_username = VALUES(leader_slack_username)
+          leader_slack_username = VALUES(leader_slack_username),
+          db_provider = VALUES(db_provider),
+          db_host = VALUES(db_host),
+          db_port = VALUES(db_port),
+          db_user = VALUES(db_user),
+          db_password = VALUES(db_password),
+          db_name = VALUES(db_name)
       `, [
         config.githubToken ?? null,
         config.githubOwner ?? null,
@@ -262,7 +383,13 @@ export async function syncStateToMysql(state: any) {
         config.leaderAvatarUrl ?? null,
         config.leaderEmail ?? null,
         config.passwordLastChanged ?? null,
-        config.leaderSlackUsername ?? null
+        config.leaderSlackUsername ?? null,
+        config.dbProvider ?? "json",
+        config.dbHost ?? null,
+        config.dbPort ?? null,
+        config.dbUser ?? null,
+        config.dbPassword ?? null,
+        config.dbName ?? null
       ]);
     }
 
@@ -270,15 +397,16 @@ export async function syncStateToMysql(state: any) {
     if (state.workers && Array.isArray(state.workers)) {
       for (const w of state.workers) {
         await connection.query(`
-          INSERT INTO users (id, name, email, password_hash, role, avatar_url, is_approved, specialty, status)
-          VALUES (?, ?, ?, NULL, 'developer', ?, ?, ?, ?)
+          INSERT INTO users (id, name, email, password_hash, role, avatar_url, is_approved, specialty, status, favorite_ide)
+          VALUES (?, ?, ?, NULL, 'developer', ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
             name = VALUES(name),
             email = VALUES(email),
             avatar_url = VALUES(avatar_url),
             is_approved = VALUES(is_approved),
             specialty = VALUES(specialty),
-            status = VALUES(status)
+            status = VALUES(status),
+            favorite_ide = VALUES(favorite_ide)
         `, [
           w.id,
           w.name,
@@ -286,7 +414,8 @@ export async function syncStateToMysql(state: any) {
           w.avatarUrl || null,
           w.isApproved ?? false,
           w.specialty || "Fullstack",
-          w.status || "available"
+          w.status || "available",
+          w.favoriteIde || "vscode"
         ]);
 
         await connection.query("DELETE FROM integrations WHERE user_id = ?", [w.id]);
@@ -538,7 +667,13 @@ export async function loadStateFromMysql(): Promise<ServerState | null> {
       leaderAvatarUrl: c.leader_avatar_url || "",
       leaderEmail: c.leader_email || "",
       passwordLastChanged: c.password_last_changed || "",
-      leaderSlackUsername: c.leader_slack_username || ""
+      leaderSlackUsername: c.leader_slack_username || "",
+      dbProvider: c.db_provider || "json",
+      dbHost: c.db_host || "localhost",
+      dbPort: c.db_port || "3306",
+      dbUser: c.db_user || "root",
+      dbPassword: c.db_password || "",
+      dbName: c.db_name || "devworkspace"
     };
 
     // 2. Fetch Developer Workers
@@ -553,7 +688,8 @@ export async function loadStateFromMysql(): Promise<ServerState | null> {
         email: u.email || "",
         isApproved: u.is_approved === 1 || u.is_approved === true,
         specialty: u.specialty || "Fullstack",
-        status: u.status || "available"
+        status: u.status || "available",
+        favoriteIde: u.favorite_ide || "vscode"
       };
       for (const int of intRows) {
         if (int.platform === "github") {
