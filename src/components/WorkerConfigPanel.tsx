@@ -40,7 +40,15 @@ export default function WorkerConfigPanel({ worker, onRefreshState, onBack }: Wo
   const [bio, setBio] = useState(worker.bio || "");
   const [saving, setSaving] = useState(false);
 
+  const prevWorkerStr = React.useRef<string>("");
+
   useEffect(() => {
+    const currentWorkerStr = JSON.stringify(worker || {});
+    if (prevWorkerStr.current === currentWorkerStr) {
+      return;
+    }
+    prevWorkerStr.current = currentWorkerStr;
+
     setName(worker.name);
     setGithubUsername(worker.githubUsername || "");
     setGitlabUsername(worker.gitlabUsername || "");

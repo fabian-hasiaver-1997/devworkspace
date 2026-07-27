@@ -52,6 +52,7 @@ import LeaderMetricsZone from "./LeaderMetricsZone";
 import LeaderTodayZone from "./LeaderTodayZone";
 import LeaderTasksZone from "./LeaderTasksZone";
 import LeaderNotificationsZone from "./LeaderNotificationsZone";
+import { SlackChat } from "./SlackChat";
 
 interface LeaderDashboardProps {
   tasks: Task[];
@@ -66,6 +67,7 @@ interface LeaderDashboardProps {
   onCreateTask: (title: string, description: string) => Promise<{ success: boolean; message: string }>;
   onSaveConfig: (newConfig: Partial<AppConfig>) => Promise<boolean>;
   onRefreshState: () => Promise<void>;
+  onNavigateToConfig?: () => void;
 }
 
 export default function LeaderDashboard({
@@ -80,11 +82,21 @@ export default function LeaderDashboard({
   onInviteCollaborator,
   onCreateTask,
   onSaveConfig,
-  onRefreshState
+  onRefreshState,
+  onNavigateToConfig
 }: LeaderDashboardProps) {
   const isGitLab = config.gitProvider === "gitlab";
-  const gitOwner = isGitLab ? (config.gitlabOwner || "proyecto-lider-gitlab") : (config.githubOwner || "proyecto-lider");
-  const gitRepo = isGitLab ? (config.gitlabRepo || "main-gitlab-repository") : (config.githubRepo || "main-repository");
+  const rawGitOwner = isGitLab ? config.gitlabOwner : config.githubOwner;
+  const rawGitRepo = isGitLab ? config.gitlabRepo : config.githubRepo;
+  const rawTrelloBoard = config.trelloBoardId;
+
+  const isGitLinked = !!(rawGitOwner && rawGitOwner.trim());
+  const isTrelloLinked = !!(rawTrelloBoard && rawTrelloBoard.trim());
+  const isFullyLinked = isGitLinked && isTrelloLinked;
+
+  const gitOwner = isGitLinked ? rawGitOwner!.trim() : "";
+  const gitRepo = isGitLinked ? (rawGitRepo?.trim() || "sin-repositorio") : "sin-repositorio";
+  const trelloBoard = isTrelloLinked ? rawTrelloBoard!.trim() : "sin-tablero";
   const gitPlatformName = isGitLab ? "GitLab" : "GitHub";
   const prTerm = isGitLab ? "MR" : "PR";
   const pullRequestTerm = isGitLab ? "Merge Request" : "Pull Request";
@@ -219,46 +231,49 @@ export default function LeaderDashboard({
     return localStorage.getItem("devworkspace_active_project_id") || "proj-1";
   });
 
-  const [projects, setProjects] = useState(() => {
+  const [projects, setProjects] = useState<any[]>(() => {
     const saved = localStorage.getItem("devworkspace_projects");
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        // Ensure proj-1 always matches the latest live config values
-        return parsed.map((p: any) => {
-          if (p.id === "proj-1") {
-            return {
-              ...p,
-              repository: `${gitOwner}/${gitRepo}`,
-              trelloBoard: config.trelloBoardId || "board-993",
-              tasksCount: tasks.length,
-              workersCount: workers.length,
-              progress: tasks.length > 0 ? Math.round((tasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === config.trelloDoneListId || t.listId === "list-done")).length / tasks.length) * 100) : 0,
-            };
-          }
-          return p;
-        });
+        if (Array.isArray(parsed)) {
+          const valid = parsed.filter((p: any) => 
+            p && 
+            p.id && 
+            !p.id.startsWith("proj-repo-") && 
+            p.name !== "Proyecto_front" && 
+            p.name !== "Proyecto_back" &&
+            p.repository && 
+            p.repository !== "sin-repositorio" && 
+            p.repository !== "No configurado" &&
+            p.repository !== "Sin repositorio vinculado"
+          );
+          if (valid.length > 0) return valid;
+        }
       } catch (e) {
         console.error("Error parsing saved projects:", e);
       }
     }
-    return [
-      {
-        id: "proj-1",
-        name: "DevWorkspace Automator",
-        description: `Sincronizador automático de flujos de trabajo e integraciones bilaterales entre tableros de Trello y repositorios de ${gitPlatformName}.`,
-        repository: (gitOwner && gitRepo) ? `${gitOwner}/${gitRepo}` : "No configurado",
-        trelloBoard: config.trelloBoardId || "No configurado",
-        techStack: ["React", "TypeScript", "Node.js", "Express", `${gitPlatformName} API`, "Trello API"],
-        tasksCount: tasks.length,
-        workersCount: workers.length,
-        progress: tasks.length > 0 ? Math.round((tasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === config.trelloDoneListId || t.listId === "list-done")).length / tasks.length) * 100) : 0,
-        status: "Activo y Sincronizado",
-        role: "Líder de Proyecto (Creador)",
-        isActive: true,
-        color: "from-indigo-600 to-blue-600"
-      }
-    ];
+    if (isGitLinked) {
+      return [
+        {
+          id: "proj-1",
+          name: "DevWorkspace Automator",
+          description: `Sincronizador automático de flujos de trabajo e integraciones bilaterales entre tableros de Trello y repositorios de ${gitPlatformName}.`,
+          repository: `${gitOwner}/${gitRepo}`,
+          trelloBoard: isTrelloLinked ? trelloBoard : "Sin tablero vinculado",
+          techStack: ["React", "TypeScript", "Node.js", "Express", `${gitPlatformName} API`, "Trello API"],
+          tasksCount: tasks.length,
+          workersCount: workers.length,
+          progress: tasks.length > 0 ? Math.round((tasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === config.trelloDoneListId || t.listId === "list-done")).length / tasks.length) * 100) : 0,
+          status: "Activo y Sincronizado",
+          role: "Líder de Proyecto (Creador)",
+          isActive: true,
+          color: "from-indigo-600 to-blue-600"
+        }
+      ];
+    }
+    return [];
   });
 
   const [localProjectTasks, setLocalProjectTasks] = useState<Record<string, Task[]>>(() => {
@@ -400,69 +415,6 @@ export default function LeaderDashboard({
       const data = await res.json();
       if (res.ok && data.success && Array.isArray(data.repos)) {
         setGithubRepos(data.repos);
-        
-        const colors = [
-          "from-indigo-600 to-blue-600",
-          "from-amber-600 to-orange-600",
-          "from-purple-600 to-pink-600",
-          "from-teal-600 to-emerald-600",
-          "from-rose-600 to-pink-600",
-          "from-cyan-600 to-blue-600",
-          "from-fuchsia-600 to-purple-600",
-          "from-yellow-600 to-amber-600"
-        ];
-
-        const updatedProjects = data.repos.map((repo: any, idx: number) => {
-          const isMainConfigured = repo.full_name.toLowerCase() === `${gitOwner}/${gitRepo}`.toLowerCase();
-          const id = isMainConfigured ? "proj-1" : `proj-repo-${repo.name}`;
-          
-          const formattedName = repo.name
-            .split('-')
-            .map((word: string) => word.charAt(0).toUpperCase() + word.slice(1))
-            .join(' ');
-
-          return {
-            id,
-            name: formattedName,
-            description: repo.description || `Proyecto detectado en tiempo real en tu cuenta de ${gitPlatformName}.`,
-            repository: repo.full_name,
-            trelloBoard: isMainConfigured ? (config.trelloBoardId || "board-993") : `board-${repo.name}-sim`,
-            techStack: isMainConfigured 
-              ? ["React", "TypeScript", "Node.js", "Express", `${gitPlatformName} API`, "Trello API"] 
-              : ["React", "TypeScript", "Tailwind CSS"],
-            tasksCount: isMainConfigured ? tasks.length : 0,
-            workersCount: isMainConfigured ? workers.length : 0,
-            progress: isMainConfigured 
-              ? (tasks.length > 0 ? Math.round((tasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === config.trelloDoneListId || t.listId === "list-done")).length / tasks.length) * 100) : 0)
-              : 0,
-            status: isMainConfigured ? "Activo y Sincronizado" : "Inactivo",
-            role: isMainConfigured ? "Líder de Proyecto (Creador)" : "Líder de Proyecto",
-            isActive: isMainConfigured,
-            color: colors[idx % colors.length]
-          };
-        });
-
-        // Ensure we always have at least proj-1 if the main repo wasn't in the fetched list
-        const hasProj1 = updatedProjects.some((p: any) => p.id === "proj-1");
-        if (!hasProj1) {
-          updatedProjects.unshift({
-            id: "proj-1",
-            name: "DevWorkspace Automator",
-            description: `Sincronizador automático de flujos de trabajo e integraciones bilaterales entre tableros de Trello y repositorios de ${gitPlatformName}.`,
-            repository: `${gitOwner}/${gitRepo}`,
-            trelloBoard: config.trelloBoardId || "board-993",
-            techStack: ["React", "TypeScript", "Node.js", "Express", `${gitPlatformName} API`, "Trello API"],
-            tasksCount: tasks.length,
-            workersCount: workers.length,
-            progress: tasks.length > 0 ? Math.round((tasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === config.trelloDoneListId || t.listId === "list-done")).length / tasks.length) * 100) : 0,
-            status: "Activo y Sincronizado",
-            role: "Líder de Proyecto (Creador)",
-            isActive: true,
-            color: "from-indigo-600 to-blue-600"
-          });
-        }
-
-        setProjects(updatedProjects);
       } else {
         setReposError(data.error || `No se pudieron obtener los repositorios de ${gitPlatformName}.`);
       }
@@ -518,33 +470,57 @@ export default function LeaderDashboard({
   const completedCount = doneTasks.length;
   const totalCount = currentTasks.length;
 
-  const mappedProjects = projects.map(p => {
-    if (p.id === "proj-1") {
-      const realCompleted = tasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === config.trelloDoneListId || t.listId === "list-done")).length;
-      const realProgress = tasks.length > 0 ? Math.round((realCompleted / tasks.length) * 100) : 0;
-      return {
-        ...p,
-        repository: `${gitOwner}/${gitRepo}`,
-        trelloBoard: config.trelloBoardId || "board-993",
-        tasksCount: tasks.length,
-        workersCount: workers.length,
-        progress: realProgress,
-        status: activeProjectId === "proj-1" ? "Activo y Sincronizado" : "Inactivo",
-        isActive: activeProjectId === "proj-1"
-      };
-    }
-    const projTasks = localProjectTasks[p.id] || [];
-    const projCompleted = projTasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === "list-done" || t.listId === "list-completed")).length;
-    const projProgress = projTasks.length > 0 ? Math.round((projCompleted / projTasks.length) * 100) : 0;
-    return {
-      ...p,
-      tasksCount: projTasks.length,
-      workersCount: projTasks.some(t => t.assigneeId) ? new Set(projTasks.map(t => t.assigneeId).filter(Boolean)).size : 0,
-      progress: projProgress,
-      status: activeProjectId === p.id ? "Activo y Sincronizado" : "Inactivo",
-      isActive: activeProjectId === p.id
-    };
-  });
+  const mappedProjects = isGitLinked
+    ? (projects.length > 0
+        ? projects
+            .filter(p => p.id === "proj-1" || (p.repository && p.repository !== "sin-repositorio" && p.repository !== "No configurado" && p.repository !== "Sin repositorio vinculado" && !p.id.startsWith("proj-repo-") && p.name !== "Proyecto_front" && p.name !== "Proyecto_back"))
+            .map(p => {
+              if (p.id === "proj-1") {
+                const realCompleted = tasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === config.trelloDoneListId || t.listId === "list-done")).length;
+                const realProgress = tasks.length > 0 ? Math.round((realCompleted / tasks.length) * 100) : 0;
+                return {
+                  ...p,
+                  name: p.name || "DevWorkspace Automator",
+                  description: `Sincronizador automático de flujos de trabajo e integraciones bilaterales entre tableros de Trello y repositorios de ${gitPlatformName}.`,
+                  repository: `${gitOwner}/${gitRepo}`,
+                  trelloBoard: isTrelloLinked ? trelloBoard : "Sin tablero vinculado",
+                  tasksCount: tasks.length,
+                  workersCount: workers.length,
+                  progress: realProgress,
+                  status: isFullyLinked ? (activeProjectId === "proj-1" ? "Activo y Sincronizado" : "Inactivo") : "Activo",
+                  isActive: activeProjectId === "proj-1"
+                };
+              }
+              const projTasks = localProjectTasks[p.id] || [];
+              const projCompleted = projTasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === "list-done" || t.listId === "list-completed")).length;
+              const projProgress = projTasks.length > 0 ? Math.round((projCompleted / projTasks.length) * 100) : 0;
+              return {
+                ...p,
+                tasksCount: projTasks.length,
+                workersCount: projTasks.some(t => t.assigneeId) ? new Set(projTasks.map(t => t.assigneeId).filter(Boolean)).size : 0,
+                progress: projProgress,
+                status: activeProjectId === p.id ? "Activo y Sincronizado" : "Inactivo",
+                isActive: activeProjectId === p.id
+              };
+            })
+        : [
+            {
+              id: "proj-1",
+              name: "DevWorkspace Automator",
+              description: `Sincronizador automático de flujos de trabajo e integraciones bilaterales entre tableros de Trello y repositorios de ${gitPlatformName}.`,
+              repository: `${gitOwner}/${gitRepo}`,
+              trelloBoard: isTrelloLinked ? trelloBoard : "Sin tablero vinculado",
+              techStack: ["React", "TypeScript", "Node.js", "Express", `${gitPlatformName} API`, "Trello API"],
+              tasksCount: tasks.length,
+              workersCount: workers.length,
+              progress: tasks.length > 0 ? Math.round((tasks.filter(t => t.assigneeId && (t.workerCompleted || t.listId === config.trelloDoneListId || t.listId === "list-done")).length / tasks.length) * 100) : 0,
+              status: "Activo y Sincronizado",
+              role: "Líder de Proyecto (Creador)",
+              isActive: true,
+              color: "from-indigo-600 to-blue-600"
+            }
+          ])
+    : [];
 
   const assignedProjects = mappedProjects;
   const activeProject = assignedProjects.find(p => p.id === activeProjectId) || assignedProjects[0];
@@ -1123,11 +1099,55 @@ export default function LeaderDashboard({
 
   return (
     <div className="space-y-6 font-sans p-4 pb-20 xl:pb-4">
+      {/* Cuentas No Vinculadas Banner */}
+      {!isFullyLinked && (
+        <div className="bg-gradient-to-r from-amber-950/80 via-amber-900/40 to-orange-950/60 border border-amber-600/60 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xl">
+          <div className="flex items-start gap-3.5">
+            <div className="p-3 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/40 shrink-0 mt-0.5">
+              <AlertTriangle className="w-5 h-5 animate-pulse" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-white tracking-wide">
+                  Por favor vincule sus cuentas para operar
+                </h3>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold uppercase">
+                  Acción Requerida
+                </span>
+              </div>
+              <p className="text-xs text-amber-200/90 leading-relaxed font-sans">
+                {!isGitLinked && !isTrelloLinked
+                  ? `Para comenzar a sincronizar tareas y repositorios en tiempo real, por favor vincule sus cuentas de ${gitPlatformName} y Trello en la pestaña de Ajustes.`
+                  : !isGitLinked
+                    ? `Falta vincular su cuenta de ${gitPlatformName} para sincronizar repositorios y Pull Requests.`
+                    : `Falta vincular su tablero de Trello para sincronizar y gestionar las tarjetas de tareas.`}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              if (onNavigateToConfig) {
+                onNavigateToConfig();
+              } else {
+                const configBtn = document.querySelector('[data-tab="config"]') as HTMLElement;
+                if (configBtn) configBtn.click();
+              }
+            }}
+            className="bg-amber-500 hover:bg-amber-400 text-gray-950 font-bold text-xs px-4.5 py-2.5 rounded-xl transition shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer shrink-0 w-full sm:w-auto font-sans"
+          >
+            <Settings className="w-4 h-4" />
+            <span>Vincular Cuentas en Ajustes</span>
+          </button>
+        </div>
+      )}
+
       {/* Top compact workspace zone */}
       <div className="bg-gray-900 border border-gray-800 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 min-h-[88px] h-auto overflow-hidden shadow-md">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <img 
-            src={isGitLab ? `https://gitlab.com/${gitOwner || 'gitlab'}.png` : `https://github.com/${gitOwner || 'github'}.png`} 
+            src={isGitLinked 
+              ? (isGitLab ? `https://gitlab.com/${gitOwner}.png` : `https://github.com/${gitOwner}.png`)
+              : `https://api.dicebear.com/7.x/bottts/svg?seed=${config.leaderName || 'leader'}`} 
             alt="Líder de Proyecto" 
             className="w-10 h-10 rounded-full border border-indigo-500/80 object-cover bg-gray-950 flex-shrink-0"
             referrerPolicy="no-referrer"
@@ -1136,22 +1156,28 @@ export default function LeaderDashboard({
             }}
           />
           <div className="flex flex-col min-w-0 flex-1">
-            <h2 className="text-sm font-bold text-white tracking-tight truncate">@{gitOwner || "Líder"}</h2>
+            <h2 className="text-sm font-bold text-white tracking-tight truncate">
+              {isGitLinked ? `@${gitOwner}` : (config.leaderName ? `@${config.leaderName.toLowerCase().replace(/\s+/g, '')}` : "@sin-vincular")}
+            </h2>
             <div className="text-[10px] text-gray-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-              <span className="flex items-center gap-1 min-w-0">Repo: <strong className="text-indigo-300 font-mono truncate max-w-[150px] sm:max-w-none">{activeProject?.repository || "N/A"}</strong></span>
+              <span className="flex items-center gap-1 min-w-0">Repo: <strong className={isGitLinked ? "text-indigo-300 font-mono truncate max-w-[150px] sm:max-w-none" : "text-amber-400 font-mono italic"}>{isGitLinked ? (activeProject?.repository || `${gitOwner}/${gitRepo}`) : "Sin vincular"}</strong></span>
               <span className="text-gray-600 hidden sm:inline">•</span>
-              <span className="flex items-center gap-1 min-w-0">Trello: <strong className="text-indigo-300 font-mono truncate max-w-[120px] sm:max-w-none">{activeProject?.trelloBoard || "N/A"}</strong></span>
+              <span className="flex items-center gap-1 min-w-0">Trello: <strong className={isTrelloLinked ? "text-indigo-300 font-mono truncate max-w-[120px] sm:max-w-none" : "text-amber-400 font-mono italic"}>{isTrelloLinked ? (activeProject?.trelloBoard || trelloBoard) : "Sin vincular"}</strong></span>
             </div>
           </div>
         </div>
 
         <button
           onClick={handleSyncTrello}
-          disabled={syncing}
-          className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center justify-center gap-2 transition duration-200 disabled:bg-gray-800 shadow-sm shrink-0 w-full sm:w-auto cursor-pointer"
+          disabled={syncing || !isTrelloLinked}
+          className={`text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center justify-center gap-2 transition duration-200 shadow-sm shrink-0 w-full sm:w-auto ${
+            !isTrelloLinked
+              ? "bg-gray-800 text-gray-400 cursor-not-allowed"
+              : "bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+          }`}
         >
           <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-          <span>Sincronizar Tablero</span>
+          <span>{isTrelloLinked ? "Sincronizar Tablero" : "Tablero No Vinculado"}</span>
         </button>
       </div>
 
@@ -1163,6 +1189,7 @@ export default function LeaderDashboard({
           { id: "equipo", label: "Equipo y Carga", icon: <Users className="w-4 h-4 text-emerald-400" /> },
           { id: "actividad", label: "Actividad en Vivo", icon: <Activity className="w-4 h-4 text-blue-400" /> },
           { id: "metricas", label: "Métricas y Plan", icon: <PieChart className="w-4 h-4 text-pink-400" /> },
+          { id: "slack", label: "Slack Chat", icon: <Slack className="w-4 h-4 text-[#4A154B]" /> },
           { id: "buzon", label: "Auditoría de Emails", icon: <Mail className="w-4 h-4 text-purple-400" /> }
         ].map(zone => {
           const isActive = leaderActiveZone === zone.id;
@@ -1369,21 +1396,40 @@ export default function LeaderDashboard({
           </form>
         ) : assignedProjects.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-center space-y-4">
-            <div className="p-4 bg-gray-950 rounded-full border border-gray-850/60 text-gray-500">
+            <div className="p-4 bg-gray-950 rounded-full border border-gray-850/60 text-amber-500">
               <Folder className="w-8 h-8" />
             </div>
             <div className="space-y-1.5">
-              <h4 className="text-sm font-semibold text-gray-300">No hay proyectos registrados</h4>
-              <p className="text-xs text-gray-500 max-w-sm leading-relaxed">
-                Actualmente no tienes ningún proyecto asignado en tu espacio de trabajo. Registra uno nuevo para empezar.
+              <h4 className="text-sm font-semibold text-white">No hay proyectos vinculados</h4>
+              <p className="text-xs text-gray-400 max-w-md leading-relaxed">
+                {!isGitLinked
+                  ? `Por favor vincule sus cuentas de ${gitPlatformName} y Trello en los Ajustes del Líder para visualizar y operar en sus proyectos asignados.`
+                  : "No tienes ningún proyecto activo registrado. Registra uno nuevo utilizando el botón inferior."}
               </p>
             </div>
-            <button
-              onClick={() => setShowCreateProject(true)}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition shadow-md shadow-indigo-600/15 cursor-pointer"
-            >
-              Registrar Mi Primer Proyecto
-            </button>
+            {!isGitLinked ? (
+              <button
+                onClick={() => {
+                  if (onNavigateToConfig) {
+                    onNavigateToConfig();
+                  } else {
+                    const configBtn = document.querySelector('[data-tab="config"]') as HTMLElement;
+                    if (configBtn) configBtn.click();
+                  }
+                }}
+                className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-xs transition shadow-md shadow-indigo-600/20 cursor-pointer flex items-center gap-2"
+              >
+                <Settings className="w-4 h-4" />
+                Vincular Cuentas en Ajustes del Líder
+              </button>
+            ) : (
+              <button
+                onClick={() => setShowCreateProject(true)}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition shadow-md shadow-indigo-600/15 cursor-pointer"
+              >
+                Registrar Mi Primer Proyecto
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -1681,6 +1727,16 @@ export default function LeaderDashboard({
                   loadingAiReport={loadingAiReport}
                   aiReport={aiReport}
                   fetchLeaderAiAssist={fetchLeaderAiAssist}
+                />
+              )}
+
+              {leaderActiveZone === "slack" && (
+                <SlackChat
+                  currentUser={{
+                    name: config.leaderName || "Líder de Proyecto",
+                    avatarUrl: config.leaderAvatarUrl
+                  }}
+                  onOpenSettings={onNavigateToConfig}
                 />
               )}
 

@@ -466,6 +466,7 @@ export default function App() {
                 onCreateTask={handleCreateTask}
                 onSaveConfig={handleSaveConfig}
                 onRefreshState={fetchState}
+                onNavigateToConfig={() => setActiveTab("config")}
               />
             )}
 

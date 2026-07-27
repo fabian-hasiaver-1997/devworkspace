@@ -43,6 +43,8 @@ export interface AppConfig {
   passwordLastChanged?: string;
   leaderSlackUsername?: string;
   slackBotToken?: string;
+  slackAppToken?: string;
+  slackSigningSecret?: string;
   slackWebhookUrl?: string;
   leaderBio?: string;
   companyName?: string;
@@ -122,4 +124,57 @@ export interface ServerState {
   tasks: Task[];
   logs: BranchLog[];
   messages?: ChatMessage[];
+}
+
+export interface SlackChannel {
+  id: string;
+  name: string;
+  isPrivate?: boolean;
+  isMember?: boolean;
+  topic?: string;
+  purpose?: string;
+  numMembers?: number;
+}
+
+export interface SlackUser {
+  id: string;
+  name: string;
+  realName?: string;
+  avatarUrl?: string;
+  isBot?: boolean;
+  isOnline?: boolean;
+  statusText?: string;
+}
+
+export interface SlackReaction {
+  emoji: string;
+  count: number;
+  users: string[];
+}
+
+export interface SlackMessage {
+  id: string;
+  channelId: string;
+  userId: string;
+  username: string;
+  userAvatar?: string;
+  text: string;
+  ts: string;
+  threadTs?: string;
+  replyCount?: number;
+  reactions?: SlackReaction[];
+  isEdited?: boolean;
+  createdAt: string;
+  isBot?: boolean;
+}
+
+export interface SlackIntegrationStatus {
+  isConnected: boolean;
+  botConnected: boolean;
+  socketModeConnected: boolean;
+  botUserId?: string;
+  botName?: string;
+  teamName?: string;
+  teamId?: string;
+  error?: string;
 }

@@ -104,22 +104,28 @@ export default function DeveloperProjectHub({
   const fallbackProject = () => {
     const activeProj = (config.projects || []).find(p => p.id === config.activeProjectId) || config.projects?.[0];
     const provider = activeProj?.provider || config.gitProvider || "github";
-    const owner = activeProj?.owner || config.githubOwner || "devworkspace";
-    const repo = activeProj?.repo || config.githubRepo || "main-repository";
+    const rawOwner = provider === "gitlab" ? config.gitlabOwner : config.githubOwner;
+    const rawRepo = provider === "gitlab" ? config.gitlabRepo : config.githubRepo;
+    const isLinked = !!(rawOwner && rawOwner.trim());
+
+    const owner = activeProj?.owner || (isLinked ? rawOwner! : "sin-vincular");
+    const repo = activeProj?.repo || (isLinked ? (rawRepo || "sin-repositorio") : "sin-repositorio");
 
     setProjectData({
       id: activeProj?.id || "proj-fallback",
-      name: activeProj?.name || "DevWorkspace Automator",
-      description: activeProj?.description || "Proyecto asignado de desarrollo automatizado continuo.",
-      status: activeProj?.status || "activo",
+      name: isLinked ? (activeProj?.name || "DevWorkspace Automator") : "Proyecto No Vinculado",
+      description: isLinked 
+        ? (activeProj?.description || "Proyecto asignado de desarrollo automatizado continuo.")
+        : "Por favor solicita al Project Leader que vincule las cuentas de GitHub/GitLab y Trello en los Ajustes.",
+      status: isLinked ? (activeProj?.status || "activo") : "pausado",
       provider,
       owner,
       repo,
-      cloneUrl: `https://${provider === "gitlab" ? "gitlab.com" : "github.com"}/${owner}/${repo}.git`,
+      cloneUrl: isLinked ? `https://${provider === "gitlab" ? "gitlab.com" : "github.com"}/${owner}/${repo}.git` : "",
       defaultBranch: activeProj?.defaultBranch || "main",
-      priority: activeProj?.priority || "alta",
+      priority: activeProj?.priority || "media",
       createdAt: activeProj?.createdAt || new Date().toISOString(),
-      leaderName: activeProj?.leaderName || config.leaderName || "Project Leader",
+      leaderName: activeProj?.leaderName || config.leaderName || "Líder de Proyecto",
       documentationUrl: activeProj?.documentationUrl || ""
     });
   };

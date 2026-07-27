@@ -51,7 +51,11 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
     return raw.startsWith("@") ? raw.substring(1) : raw;
   });
   const [slackBotToken, setSlackBotToken] = useState(config.slackBotToken || "");
+  const [slackAppToken, setSlackAppToken] = useState(config.slackAppToken || "");
+  const [slackSigningSecret, setSlackSigningSecret] = useState(config.slackSigningSecret || "");
   const [slackWebhookUrl, setSlackWebhookUrl] = useState(config.slackWebhookUrl || "");
+  const [testingSlack, setTestingSlack] = useState(false);
+  const [slackTestResult, setSlackTestResult] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   // Database Engine state variables
   const [dbProvider, setDbProvider] = useState<"json" | "mysql" | "postgres" | "sqlite">(config.dbProvider || "json");
@@ -68,7 +72,15 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
   const [trelloInProgressListId, setTrelloInProgressListId] = useState(config.trelloInProgressListId || "list-inprogress");
   const [trelloDoneListId, setTrelloDoneListId] = useState(config.trelloDoneListId || "list-done");
 
+  const prevConfigStr = React.useRef<string>("");
+
   useEffect(() => {
+    const currentConfigStr = JSON.stringify(config || {});
+    if (prevConfigStr.current === currentConfigStr) {
+      return;
+    }
+    prevConfigStr.current = currentConfigStr;
+
     setGitProvider(config.gitProvider || "github");
     setGithubToken(config.githubToken || "");
     setGithubOwner(config.githubOwner || "");
@@ -88,6 +100,8 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
     const slackUsername = config.leaderSlackUsername || "";
     setLeaderSlackUsername(slackUsername.startsWith("@") ? slackUsername.substring(1) : slackUsername);
     setSlackBotToken(config.slackBotToken || "");
+    setSlackAppToken(config.slackAppToken || "");
+    setSlackSigningSecret(config.slackSigningSecret || "");
     setSlackWebhookUrl(config.slackWebhookUrl || "");
     setTrelloToDoListId(config.trelloToDoListId || "list-todo");
     setTrelloInProgressListId(config.trelloInProgressListId || "list-inprogress");
@@ -193,6 +207,8 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
       leaderBio,
       leaderSlackUsername: finalSlackUsername,
       slackBotToken,
+      slackAppToken,
+      slackSigningSecret,
       slackWebhookUrl,
       dbProvider,
       dbHost,
@@ -230,23 +246,6 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Real Mode Indicator */}
-        <div className="bg-gray-950/60 p-4 rounded-xl border border-gray-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="space-y-1 max-w-xl">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-sm text-white flex items-center gap-1.5">
-                <Server className="w-4 h-4 text-indigo-400" /> Modo Operativo Real (Producción)
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded font-mono font-medium bg-indigo-950 text-indigo-400 border border-indigo-900/50">
-                ACTIVO
-              </span>
-            </div>
-            <p className="text-xs text-gray-400 leading-relaxed">
-              El sistema se encuentra en producción operativa real. Todas las acciones se sincronizan directamente con tu Base de Datos MySQL de XAMPP, repositorios reales de GitHub y tableros de Trello.
-            </p>
-          </div>
-        </div>
-
         {/* Plataforma Git Activa */}
         <div className="bg-gray-950/40 p-4 rounded-xl border border-gray-800 space-y-3">
           <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider">Plataforma Git del Proyecto</label>

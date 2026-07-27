@@ -50,26 +50,36 @@ export class InMemoryUserRepository implements UserRepository {
     const isApproved = 1; // Auto-approve everyone so that it's a fully functional instant-activation experience
     const newUser: User = { ...user, id, isApproved: true };
 
-    if (!isDbConnected()) {
-      console.warn("⚠️ [UserRepository] MySQL not connected. Storing registered user in local JSON fallback.");
-      const users = loadUsersFromFile();
+    // Always maintain local JSON fallback in sync
+    const users = loadUsersFromFile();
+    const existingIndex = users.findIndex(u => u.email.toLowerCase().trim() === user.email.toLowerCase().trim());
+    if (existingIndex >= 0) {
+      users[existingIndex] = newUser;
+    } else {
       users.push(newUser);
-      saveUsersToFile(users);
-      return newUser;
+    }
+    saveUsersToFile(users);
+
+    if (isDbConnected()) {
+      try {
+        const pool = getPool();
+        await pool.query(
+          `INSERT INTO users (id, name, email, password_hash, role, is_approved) 
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             name = VALUES(name),
+             password_hash = VALUES(password_hash),
+             role = VALUES(role),
+             is_approved = VALUES(is_approved)`,
+          [id, user.fullName, user.email, user.passwordHash, user.role, isApproved]
+        );
+        console.log(`[UserRepository] User registered in MySQL in real-time: ${user.email}`);
+      } catch (err: any) {
+        console.error("[DB UserRepository] Error registering user in MySQL:", err);
+      }
     }
 
-    try {
-      const pool = getPool();
-      await pool.query(
-        "INSERT INTO users (id, name, email, password_hash, role, is_approved) VALUES (?, ?, ?, ?, ?, ?)",
-        [id, user.fullName, user.email, user.passwordHash, user.role, isApproved]
-      );
-      console.log(`[UserRepository] User registered in MySQL: ${user.email}`);
-      return newUser;
-    } catch (err: any) {
-      console.error("[DB UserRepository] Error registering user in MySQL:", err);
-      throw new Error(`Error al registrar en la base de datos MySQL: ${err.message}`);
-    }
+    return newUser;
   }
 
   async login(email: string): Promise<User | null> {
@@ -78,35 +88,54 @@ export class InMemoryUserRepository implements UserRepository {
 
   async findByEmail(email: string): Promise<User | null> {
     const cleanEmail = email.toLowerCase().trim();
-    if (!isDbConnected()) {
-      console.warn("⚠️ [UserRepository] MySQL not connected. Searching user in local JSON fallback.");
-      const users = loadUsersFromFile();
-      const user = users.find(u => u.email.toLowerCase().trim() === cleanEmail);
-      return user || null;
+
+    if (isDbConnected()) {
+      try {
+        const pool = getPool();
+        const [rows]: any = await pool.query(
+          "SELECT id, name as fullName, email, password_hash as passwordHash, role, is_approved as isApproved FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))",
+          [cleanEmail]
+        );
+        if (rows && rows.length > 0) {
+          const row = rows[0];
+          return {
+            id: row.id,
+            fullName: row.fullName,
+            email: row.email,
+            passwordHash: row.passwordHash,
+            role: row.role as 'project_leader' | 'developer',
+            isApproved: row.isApproved === 1 || row.isApproved === true
+          };
+        }
+      } catch (err: any) {
+        console.error("[DB UserRepository] Error findByEmail in MySQL:", err);
+      }
     }
 
-    try {
-      const pool = getPool();
-      const [rows]: any = await pool.query(
-        "SELECT id, name as fullName, email, password_hash as passwordHash, role, is_approved as isApproved FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))",
-        [cleanEmail]
-      );
-      if (rows && rows.length > 0) {
-        const row = rows[0];
-        return {
-          id: row.id,
-          fullName: row.fullName,
-          email: row.email,
-          passwordHash: row.passwordHash,
-          role: row.role as 'project_leader' | 'developer',
-          isApproved: row.isApproved === 1 || row.isApproved === true
-        };
+    // Fallback to local file
+    const users = loadUsersFromFile();
+    const user = users.find(u => u.email.toLowerCase().trim() === cleanEmail);
+
+    // If found in local file but MySQL is connected and missing this user, insert them into MySQL now
+    if (user && isDbConnected()) {
+      try {
+        const pool = getPool();
+        await pool.query(
+          `INSERT INTO users (id, name, email, password_hash, role, is_approved) 
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             name = VALUES(name),
+             password_hash = COALESCE(users.password_hash, VALUES(password_hash)),
+             role = VALUES(role),
+             is_approved = VALUES(is_approved)`,
+          [user.id, user.fullName, user.email, user.passwordHash, user.role, user.isApproved ? 1 : 0]
+        );
+      } catch (err) {
+        console.error("[DB UserRepository] Error auto-syncing user to MySQL:", err);
       }
-      return null;
-    } catch (err: any) {
-      console.error("[DB UserRepository] Error findByEmail in MySQL:", err);
-      throw new Error(`Error en la base de datos al buscar usuario: ${err.message}`);
     }
+
+    return user || null;
   }
 
   async emailExists(email: string): Promise<boolean> {
@@ -116,46 +145,41 @@ export class InMemoryUserRepository implements UserRepository {
 
   async updatePassword(email: string, passwordHash: string): Promise<void> {
     const cleanEmail = email.toLowerCase().trim();
-    if (!isDbConnected()) {
-      console.warn("⚠️ [UserRepository] MySQL not connected. Updating password in local JSON fallback.");
-      const users = loadUsersFromFile();
-      const index = users.findIndex(u => u.email.toLowerCase().trim() === cleanEmail);
-      if (index >= 0) {
-        users[index].passwordHash = passwordHash;
-        saveUsersToFile(users);
-      }
-      return;
+
+    // Local file fallback update
+    const users = loadUsersFromFile();
+    const index = users.findIndex(u => u.email.toLowerCase().trim() === cleanEmail);
+    if (index >= 0) {
+      users[index].passwordHash = passwordHash;
+      saveUsersToFile(users);
     }
 
-    try {
-      const pool = getPool();
-      await pool.query(
-        "UPDATE users SET password_hash = ? WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))",
-        [passwordHash, cleanEmail]
-      );
-      return;
-    } catch (err: any) {
-      console.error("[DB UserRepository] Error updatePassword in MySQL:", err);
-      throw new Error(`Error al actualizar la contraseña: ${err.message}`);
+    if (isDbConnected()) {
+      try {
+        const pool = getPool();
+        await pool.query(
+          "UPDATE users SET password_hash = ? WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))",
+          [passwordHash, cleanEmail]
+        );
+      } catch (err: any) {
+        console.error("[DB UserRepository] Error updatePassword in MySQL:", err);
+        throw new Error(`Error al actualizar la contraseña en MySQL: ${err.message}`);
+      }
     }
   }
 
   async updateLastLogin(email: string): Promise<void> {
     const cleanEmail = email.toLowerCase().trim();
-    if (!isDbConnected()) {
-      console.warn("⚠️  [UserRepository] MySQL not connected. Skipping updateLastLogin.");
-      return;
-    }
-
-    try {
-      const pool = getPool();
-      await pool.query(
-        "UPDATE users SET updated_at = NOW() WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))",
-        [cleanEmail]
-      );
-      return;
-    } catch (err: any) {
-      console.error("[DB UserRepository] Error updateLastLogin in MySQL:", err);
+    if (isDbConnected()) {
+      try {
+        const pool = getPool();
+        await pool.query(
+          "UPDATE users SET updated_at = NOW() WHERE LOWER(TRIM(email)) = LOWER(TRIM(?))",
+          [cleanEmail]
+        );
+      } catch (err: any) {
+        console.error("[DB UserRepository] Error updateLastLogin in MySQL:", err);
+      }
     }
   }
 }

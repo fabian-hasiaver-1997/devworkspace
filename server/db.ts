@@ -1,6 +1,8 @@
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
 import net from "net";
+import fs from "fs";
+import path from "path";
 import { ServerState, AppConfig, WorkerProfile, Task, BranchLog, ChatMessage } from "../src/types";
 import { config as appConfig } from "./config";
 
@@ -10,41 +12,51 @@ let pool: mysql.Pool | null = null;
 let isConnected = false;
 
 export async function testDbConnection(config: Partial<AppConfig>): Promise<{ success: boolean; message: string }> {
-  const provider = config.dbProvider || "json";
+  const provider = config.dbProvider || "mysql";
 
-  if (provider === "json" || provider === "sqlite") {
+  if (provider === "sqlite" || provider === "json") {
     return {
       success: true,
       message: `¡Modo de almacenamiento local (${provider.toUpperCase()}) activo! No requiere de servidores externos.`
     };
   }
 
-  const host = config.dbHost || "localhost";
-  const user = config.dbUser || "root";
-  const password = config.dbPassword || "";
-  const database = config.dbName || "devworkspace";
-  const port = parseInt(config.dbPort || (provider === "postgres" ? "5432" : "3306"), 10);
+  const hostCandidates = Array.from(new Set([
+    config.dbHost,
+    appConfig.db.host,
+    "localhost",
+    "127.0.0.1"
+  ].filter(Boolean))) as string[];
+
+  const user = config.dbUser || appConfig.db.user || "root";
+  const password = config.dbPassword ?? appConfig.db.password ?? "";
+  const database = config.dbName || appConfig.db.name || "devworkspace";
+  const port = parseInt(config.dbPort || appConfig.db.port.toString() || "3306", 10);
 
   if (provider === "mysql") {
-    try {
-      const conn = await mysql.createConnection({
-        host,
-        user,
-        password,
-        port,
-        connectTimeout: 2000,
-      });
-      await conn.end();
-      return {
-        success: true,
-        message: `¡Conexión exitosa! El servidor MySQL respondió correctamente en ${host}:${port}.`
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        message: `Error de conexión MySQL: ${err.message}`
-      };
+    let lastErrMsg = "";
+    for (const host of hostCandidates) {
+      try {
+        const conn = await mysql.createConnection({
+          host,
+          user,
+          password,
+          port,
+          connectTimeout: 2000,
+        });
+        await conn.end();
+        return {
+          success: true,
+          message: `¡Conexión exitosa! El servidor MySQL respondió correctamente en ${host}:${port}.`
+        };
+      } catch (err: any) {
+        lastErrMsg = err.message;
+      }
     }
+    return {
+      success: false,
+      message: `Error de conexión MySQL: ${lastErrMsg || "No se pudo conectar"}`
+    };
   }
 
   if (provider === "postgres") {
@@ -56,7 +68,7 @@ export async function testDbConnection(config: Partial<AppConfig>): Promise<{ su
         socket.destroy();
         resolve({
           success: true,
-          message: `¡Conexión de socket exitosa! El servidor PostgreSQL está escuchando en ${host}:${port}. Listo para aprovisionamiento.`
+          message: `¡Conexión de socket exitosa! El servidor PostgreSQL está escuchando en ${hostCandidates[0]}:${port}. Listo para aprovisionamiento.`
         });
       });
 
@@ -64,7 +76,7 @@ export async function testDbConnection(config: Partial<AppConfig>): Promise<{ su
         socket.destroy();
         resolve({
           success: false,
-          message: `No se pudo conectar a PostgreSQL en ${host}:${port}. Detalle: ${err.message}`
+          message: `No se pudo conectar a PostgreSQL en ${hostCandidates[0]}:${port}. Detalle: ${err.message}`
         });
       });
 
@@ -72,52 +84,112 @@ export async function testDbConnection(config: Partial<AppConfig>): Promise<{ su
         socket.destroy();
         resolve({
           success: false,
-          message: `La conexión a PostgreSQL en ${host}:${port} excedió el tiempo de respuesta.`
+          message: `La conexión a PostgreSQL en ${hostCandidates[0]}:${port} excedió el tiempo de respuesta.`
         });
       });
 
-      socket.connect(port, host);
+      socket.connect(port, hostCandidates[0] || "localhost");
     });
   }
 
   return { success: false, message: "Proveedor de base de datos no soportado." };
 }
 
-export async function initDb(config?: AppConfig) {
-  const provider = config?.dbProvider || "json";
+async function migrateJsonUsersToMysql(connection: mysql.PoolConnection) {
+  const USERS_FILE = path.join(process.cwd(), "users-db.json");
+  if (!fs.existsSync(USERS_FILE)) return;
 
-  if (provider === "json" || provider === "sqlite") {
+  try {
+    const data = fs.readFileSync(USERS_FILE, "utf-8");
+    const users = JSON.parse(data);
+    if (Array.isArray(users)) {
+      for (const u of users) {
+        if (!u.email) continue;
+        const cleanEmail = u.email.toLowerCase().trim();
+        const role = u.role || "developer";
+        const isApproved = u.isApproved ? 1 : 0;
+        await connection.query(`
+          INSERT INTO users (id, name, email, password_hash, role, is_approved)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            name = VALUES(name),
+            password_hash = COALESCE(users.password_hash, VALUES(password_hash)),
+            role = VALUES(role),
+            is_approved = VALUES(is_approved)
+        `, [
+          u.id || Math.random().toString(36).substring(2, 11),
+          u.fullName || u.name || cleanEmail.split("@")[0],
+          cleanEmail,
+          u.passwordHash || null,
+          role,
+          isApproved
+        ]);
+      }
+      console.log(`[DB] Migrated/Synchronized ${users.length} user(s) from users-db.json into MySQL users table.`);
+    }
+  } catch (err) {
+    console.error("[DB] Error migrating users-db.json to MySQL:", err);
+  }
+}
+
+export async function initDb(config?: AppConfig) {
+  const provider = config?.dbProvider || appConfig.db.provider;
+
+  if (provider === "sqlite" || provider === "json") {
     console.log(`[DB] Using portable local storage (${provider.toUpperCase()}). External DB connection skipped.`);
     pool = null;
     isConnected = false;
     return;
   }
 
-  const host = config?.dbHost || appConfig.db.host;
-  const user = config?.dbUser || appConfig.db.user;
-  const password = config?.dbPassword || appConfig.db.password;
-  const database = config?.dbName || appConfig.db.name;
-  const port = parseInt(config?.dbPort || appConfig.db.port.toString(), 10);
+  const hostCandidates = Array.from(new Set([
+    config?.dbHost,
+    appConfig.db.host,
+    "localhost",
+    "127.0.0.1"
+  ].filter(Boolean))) as string[];
 
-  console.log(`[DB] Attempting to connect to configured ${provider.toUpperCase()} database '${database}' on ${host}:${port} as '${user}'...`);
+  const user = config?.dbUser || appConfig.db.user || "root";
+  const password = config?.dbPassword ?? appConfig.db.password ?? "";
+  const database = config?.dbName || appConfig.db.name || "devworkspace";
+  const port = parseInt(config?.dbPort || appConfig.db.port.toString() || "3306", 10);
+
+  let connectedHost: string | null = null;
+  let lastError: any = null;
+
+  for (const host of hostCandidates) {
+    try {
+      console.log(`[DB] Attempting MySQL connection to '${database}' on ${host}:${port} as '${user}'...`);
+      const tempConnection = await mysql.createConnection({
+        host,
+        user,
+        password,
+        port,
+        connectTimeout: 2000,
+      });
+
+      console.log(`[DB] Successfully connected to MySQL server on ${host}:${port}. Checking/creating database '${database}'...`);
+      await tempConnection.query(`CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`);
+      await tempConnection.end();
+
+      connectedHost = host;
+      break;
+    } catch (err: any) {
+      lastError = err;
+    }
+  }
+
+  if (!connectedHost) {
+    console.warn(`\n⚠️  [DB] Relational MySQL database connection failed: ${lastError?.message || "Could not connect"}`);
+    console.warn("⚠️  [DB] Falling back to local file 'server-db.json' for storage.\n");
+    pool = null;
+    isConnected = false;
+    return;
+  }
 
   try {
-    // Attempt connection without database first to ensure server is alive and we can create it if needed
-    const tempConnection = await mysql.createConnection({
-      host,
-      user,
-      password,
-      port,
-      connectTimeout: 2500,
-    });
-
-    console.log(`[DB] Successfully connected to MySQL server. Checking/creating database '${database}'...`);
-    await tempConnection.query(`CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`);
-    await tempConnection.end();
-
-    // Now instantiate the main connection pool
     pool = mysql.createPool({
-      host,
+      host: connectedHost,
       user,
       password,
       database,
@@ -129,17 +201,16 @@ export async function initDb(config?: AppConfig) {
       keepAliveInitialDelay: 10000,
     });
 
-    // Verify connections are working and build schemas
     const connection = await pool.getConnection();
-    console.log("[DB] MySQL connection verified successfully.");
+    console.log(`[DB] MySQL connection pool verified successfully on ${connectedHost}:${port}.`);
     isConnected = true;
-    
+
     await createTables(connection);
+    await migrateJsonUsersToMysql(connection);
     connection.release();
-    console.log("[DB] All required tables are verified and ready.");
+    console.log("[DB] All required MySQL tables verified and synchronized.");
   } catch (err: any) {
-    console.warn(`\n⚠️  [DB] Relational database connection failed: ${err.message}`);
-    console.warn("⚠️  [DB] Falling back to local file 'server-db.json' for storage.\n");
+    console.warn(`\n⚠️  [DB] Error setting up MySQL pool/tables: ${err.message}`);
     pool = null;
     isConnected = false;
   }

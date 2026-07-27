@@ -29,6 +29,7 @@ import { Task, WorkerProfile, IdeType, AppConfig, ChatMessage } from "../types";
 import WorkspaceSim from "./WorkspaceSim";
 import MobileCodeEditor from "./MobileCodeEditor";
 import DeveloperProjectHub from "./DeveloperProjectHub";
+import { SlackChat } from "./SlackChat";
 import { getExtensionsForIde } from "../lib/ideUtils";
 import { showSuccessAlert, showErrorAlert, showWarningAlert } from "../lib/sweetalert";
 
@@ -1028,131 +1029,12 @@ export default function WorkerDashboard({
             </div>
           </div>
         ) : (
-          <div className="flex flex-col h-[590px] xl:h-[640px] bg-gray-900/90 border border-gray-800 rounded-2xl overflow-hidden shadow-xl">
-            {/* Slack Header */}
-            <div className="bg-gray-950 p-4 border-b border-gray-850 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse"></div>
-                <div>
-                  <h3 className="text-xs font-bold text-white tracking-wide uppercase font-mono flex items-center gap-1.5">
-                    {activeChannel}
-                  </h3>
-                  <p className="text-[9px] text-gray-500 font-mono">Slack Conectado • {filteredMessages.length} mensajes</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Channel Selector Row */}
-            <div className="flex gap-1.5 px-3 py-2 bg-gray-950 border-b border-gray-850 overflow-x-auto scrollbar-thin scrollbar-thumb-gray-800 scrollbar-track-transparent shrink-0">
-              {["#general", "#desarrollo", "#alertas-bot", "#random"].map(chan => (
-                <button
-                   key={chan}
-                   onClick={() => setActiveChannel(chan)}
-                   className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-medium transition shrink-0 cursor-pointer ${
-                     activeChannel === chan 
-                       ? "bg-indigo-950/50 text-indigo-300 border border-indigo-900/45" 
-                       : "text-gray-400 hover:text-white hover:bg-gray-900"
-                   }`}
-                >
-                  {chan}
-                </button>
-              ))}
-            </div>
-
-            {/* Connected user status */}
-            <div className="bg-gray-950/60 p-3 border-b border-gray-850/80 shrink-0">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-[10px] text-gray-400">
-                  <span className="font-semibold text-gray-300">Usuario de Slack:</span>
-                  <span className="font-mono bg-indigo-950/40 text-indigo-400 border border-indigo-900/30 px-1.5 py-0.5 rounded truncate max-w-[120px]">
-                    {activeWorker.slackUsername}
-                  </span>
-                </div>
-                <button
-                  onClick={handleUnlinkSlack}
-                  className="text-[9px] text-gray-500 hover:text-red-400 font-mono underline cursor-pointer shrink-0"
-                >
-                  Desvincular
-                </button>
-              </div>
-            </div>
-
-            {/* Message stream */}
-            <div ref={chatContainerRef} className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-gray-950/20">
-              {filteredMessages.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center p-6 text-gray-650">
-                  <p className="text-[10px] font-mono">No hay mensajes en {activeChannel}</p>
-                </div>
-              ) : (
-                <>
-                  {filteredMessages.map((msg) => {
-                    if (msg.isSystem) {
-                      return (
-                        <div key={msg.id} className="p-2.5 rounded-xl bg-gray-950/40 border border-gray-850/50 flex items-start gap-2.5">
-                          <div className="w-5 h-5 rounded-md bg-indigo-950 flex items-center justify-center text-[10px] shrink-0 border border-indigo-900/30">
-                            🤖
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-[10px] text-indigo-400 font-semibold font-mono flex items-center gap-1.5">
-                              {msg.senderName}
-                              <span className="text-[8px] text-gray-500 font-normal">
-                                {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                              </span>
-                            </p>
-                            <p className="text-[10px] text-gray-300 mt-1 leading-relaxed whitespace-pre-wrap">
-                              {msg.text}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div key={msg.id} className="flex gap-2.5 items-start">
-                        <img
-                          src={msg.senderAvatarUrl || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150"}
-                          alt={msg.senderName}
-                          className="w-7 h-7 rounded-md object-cover border border-gray-850 shrink-0"
-                          referrerPolicy="no-referrer"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="text-[10px] font-bold text-white truncate">{msg.senderName}</span>
-                            <span className="text-[8px] text-gray-500 font-mono">
-                              {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-gray-300 mt-0.5 leading-relaxed break-words whitespace-pre-wrap">
-                            {msg.text}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </>
-              )}
-            </div>
-
-            {/* Input box */}
-            <form onSubmit={handleSendSlackMessage} className="p-3 bg-gray-950 border-t border-gray-850">
-              <div className="relative flex items-center">
-                <input
-                  type="text"
-                  placeholder={`Enviar mensaje a ${activeChannel}...`}
-                  value={slackMessageText}
-                  onChange={(e) => setSlackMessageText(e.target.value)}
-                  className="w-full bg-gray-950 border border-gray-850 focus:border-indigo-500 text-xs text-white placeholder-gray-600 rounded-xl pl-3 pr-10 py-2.5 focus:outline-none font-sans"
-                />
-                <button
-                  type="submit"
-                  disabled={chatSending || !slackMessageText.trim()}
-                  className="absolute right-1.5 p-1.5 rounded-lg text-indigo-500 hover:text-indigo-400 hover:bg-indigo-950/50 disabled:opacity-40 disabled:hover:bg-transparent transition shrink-0 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </form>
-          </div>
+          <SlackChat
+            currentUser={{
+              name: activeWorker.name,
+              avatarUrl: activeWorker.avatarUrl
+            }}
+          />
         )}
       </div>
     </div>

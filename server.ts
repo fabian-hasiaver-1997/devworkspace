@@ -4,6 +4,8 @@
  */
 
 import express from "express";
+import http from "http";
+import { Server as SocketIOServer } from "socket.io";
 import path from "path";
 import fs from "fs";
 import { createServer as createViteServer } from "vite";
@@ -13,6 +15,20 @@ import { promisify } from "util";
 import AdmZip from "adm-zip";
 import { GoogleGenAI } from "@google/genai";
 import { AppConfig, WorkerProfile, Task, BranchLog, ServerState } from "./src/types";
+import {
+  initSlackService,
+  getSlackStatus,
+  listSlackChannels,
+  listSlackUsers,
+  fetchSlackHistory,
+  sendSlackMessage,
+  editSlackMessage,
+  deleteSlackMessage,
+  addSlackReaction,
+  removeSlackReaction,
+  startSlackSocketMode,
+  testSlackAuth
+} from "./server/services/slack";
 
 const execAsync = promisify(exec);
 
@@ -2298,6 +2314,166 @@ app.get("/api/worker/my-project", (req, res) => {
   });
 });
 
+// Slack Integration Endpoints
+app.get("/api/slack/status", async (req, res) => {
+  try {
+    const status = await getSlackStatus();
+    return res.json({ success: true, status });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al obtener estado de Slack" });
+  }
+});
+
+app.get("/api/slack/channels", async (req, res) => {
+  try {
+    const channels = await listSlackChannels();
+    return res.json({ success: true, channels });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al obtener canales de Slack" });
+  }
+});
+
+app.get("/api/slack/users", async (req, res) => {
+  try {
+    const users = await listSlackUsers();
+    return res.json({ success: true, users });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al obtener usuarios de Slack" });
+  }
+});
+
+app.get("/api/slack/messages", async (req, res) => {
+  try {
+    const channelId = req.query.channelId as string;
+    const threadTs = req.query.threadTs as string | undefined;
+    const cursor = req.query.cursor as string | undefined;
+    const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
+
+    if (!channelId) {
+      return res.status(400).json({ success: false, error: "Parámetro channelId requerido." });
+    }
+
+    const data = await fetchSlackHistory({ channelId, threadTs, cursor, limit });
+    return res.json({ success: true, ...data });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al obtener historial de Slack" });
+  }
+});
+
+app.post("/api/slack/messages", async (req, res) => {
+  try {
+    const { channelId, text, threadTs } = req.body;
+    if (!channelId || !text) {
+      return res.status(400).json({ success: false, error: "channelId y text son obligatorios." });
+    }
+    const result = await sendSlackMessage({ channelId, text, threadTs });
+    if (result.success) {
+      return res.json(result);
+    }
+    return res.status(400).json(result);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al enviar mensaje a Slack" });
+  }
+});
+
+app.put("/api/slack/messages", async (req, res) => {
+  try {
+    const { channelId, ts, text } = req.body;
+    if (!channelId || !ts || !text) {
+      return res.status(400).json({ success: false, error: "channelId, ts y text son obligatorios." });
+    }
+    const result = await editSlackMessage({ channelId, ts, text });
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al editar mensaje en Slack" });
+  }
+});
+
+app.delete("/api/slack/messages", async (req, res) => {
+  try {
+    const channelId = (req.query.channelId as string) || req.body.channelId;
+    const ts = (req.query.ts as string) || req.body.ts;
+    if (!channelId || !ts) {
+      return res.status(400).json({ success: false, error: "channelId y ts son obligatorios." });
+    }
+    const result = await deleteSlackMessage({ channelId, ts });
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al eliminar mensaje en Slack" });
+  }
+});
+
+app.post("/api/slack/reactions", async (req, res) => {
+  try {
+    const { channelId, ts, emoji } = req.body;
+    if (!channelId || !ts || !emoji) {
+      return res.status(400).json({ success: false, error: "channelId, ts y emoji son obligatorios." });
+    }
+    const result = await addSlackReaction({ channelId, ts, emoji });
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al agregar reacción" });
+  }
+});
+
+app.delete("/api/slack/reactions", async (req, res) => {
+  try {
+    const channelId = (req.query.channelId as string) || req.body.channelId;
+    const ts = (req.query.ts as string) || req.body.ts;
+    const emoji = (req.query.emoji as string) || req.body.emoji;
+    if (!channelId || !ts || !emoji) {
+      return res.status(400).json({ success: false, error: "channelId, ts y emoji son obligatorios." });
+    }
+    const result = await removeSlackReaction({ channelId, ts, emoji });
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al eliminar reacción" });
+  }
+});
+
+app.post("/api/slack/connect", async (req, res) => {
+  try {
+    const { botToken, appToken, signingSecret } = req.body;
+    if (botToken) process.env.SLACK_BOT_TOKEN = botToken;
+    if (appToken) process.env.SLACK_APP_TOKEN = appToken;
+    if (signingSecret) process.env.SLACK_SIGNING_SECRET = signingSecret;
+
+    // Test authentication
+    const authRes = await testSlackAuth(botToken);
+    if (!authRes.success) {
+      return res.status(400).json({ success: false, error: authRes.error });
+    }
+
+    // Attempt Socket Mode connection
+    const socketRes = await startSlackSocketMode(appToken);
+
+    // Save tokens in state config
+    const currentState = loadState();
+    currentState.config.slackBotToken = botToken || currentState.config.slackBotToken;
+    currentState.config.slackAppToken = appToken || currentState.config.slackAppToken;
+    currentState.config.slackSigningSecret = signingSecret || currentState.config.slackSigningSecret;
+    saveState(currentState);
+
+    return res.json({
+      success: true,
+      message: "Credenciales de Slack configuradas correctamente.",
+      botInfo: authRes,
+      socketMode: socketRes,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Error al conectar con Slack" });
+  }
+});
+
+// Create HTTP server and attach Socket.io
+const httpServer = http.createServer(app);
+const io = new SocketIOServer(httpServer, {
+  cors: {
+    origin: "*",
+    methods: ["GET", "POST", "PUT", "DELETE"],
+  },
+});
+
 // Setup Vite & App Server routing
 async function startServer() {
   // Initialize modular Database and schemas
@@ -2326,6 +2502,9 @@ async function startServer() {
     globalState = loadState();
   }
 
+  // Initialize Slack service with Socket.io
+  await initSlackService(io);
+
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -2340,7 +2519,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`[DevWorkspace Automator] Server running on http://localhost:${PORT}`);
   });
 }
