@@ -1,11 +1,9 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-
-const SALT_ROUNDS = 10;
-const JWT_SECRET = process.env.JWT_SECRET || 'supersecret'; // Should be in .env
+import { config } from '../config';
 
 export const hashPassword = async (password: string): Promise<string> => {
-  return await bcrypt.hash(password, SALT_ROUNDS);
+  return await bcrypt.hash(password, config.saltRounds);
 };
 
 export const comparePassword = async (password: string, hash: string): Promise<boolean> => {
@@ -13,5 +11,14 @@ export const comparePassword = async (password: string, hash: string): Promise<b
 };
 
 export const generateToken = (userId: string): string => {
-  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '1h' });
+  return jwt.sign({ userId }, config.jwtSecret, { expiresIn: config.jwtExpiresIn as any });
 };
+
+export const verifyToken = (token: string): { userId: string } | null => {
+  try {
+    return jwt.verify(token, config.jwtSecret) as { userId: string };
+  } catch (err) {
+    return null;
+  }
+};
+

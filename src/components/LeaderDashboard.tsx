@@ -1122,10 +1122,10 @@ export default function LeaderDashboard({
   ];
 
   return (
-    <div className="space-y-6 font-sans p-4">
+    <div className="space-y-6 font-sans p-4 pb-20 xl:pb-4">
       {/* Top compact workspace zone */}
-      <div className="bg-gray-900 border border-gray-800 rounded-2xl px-4 py-2 flex items-center justify-between gap-4 h-[105px] flex-shrink-0">
-        <div className="flex items-center gap-3">
+      <div className="bg-gray-900 border border-gray-800 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 min-h-[88px] h-auto overflow-hidden shadow-md">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <img 
             src={isGitLab ? `https://gitlab.com/${gitOwner || 'gitlab'}.png` : `https://github.com/${gitOwner || 'github'}.png`} 
             alt="Líder de Proyecto" 
@@ -1135,12 +1135,12 @@ export default function LeaderDashboard({
               e.currentTarget.src = `https://api.dicebear.com/7.x/bottts/svg?seed=${gitOwner || 'leader'}`;
             }}
           />
-          <div className="flex flex-col">
-            <h2 className="text-sm font-bold text-white tracking-tight">@{gitOwner || "Líder"}</h2>
-            <div className="text-[10px] text-gray-400 flex items-center gap-2">
-              <span className="flex items-center gap-1">Repo: <strong className="text-indigo-300 font-mono">{activeProject?.repository || "N/A"}</strong></span>
-              <span className="text-gray-600">•</span>
-              <span className="flex items-center gap-1">Trello: <strong className="text-indigo-300 font-mono">{activeProject?.trelloBoard || "N/A"}</strong></span>
+          <div className="flex flex-col min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-white tracking-tight truncate">@{gitOwner || "Líder"}</h2>
+            <div className="text-[10px] text-gray-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+              <span className="flex items-center gap-1 min-w-0">Repo: <strong className="text-indigo-300 font-mono truncate max-w-[150px] sm:max-w-none">{activeProject?.repository || "N/A"}</strong></span>
+              <span className="text-gray-600 hidden sm:inline">•</span>
+              <span className="flex items-center gap-1 min-w-0">Trello: <strong className="text-indigo-300 font-mono truncate max-w-[120px] sm:max-w-none">{activeProject?.trelloBoard || "N/A"}</strong></span>
             </div>
           </div>
         </div>
@@ -1148,10 +1148,10 @@ export default function LeaderDashboard({
         <button
           onClick={handleSyncTrello}
           disabled={syncing}
-          className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center gap-2 transition duration-200 disabled:bg-gray-800 shadow-sm"
+          className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center justify-center gap-2 transition duration-200 disabled:bg-gray-800 shadow-sm shrink-0 w-full sm:w-auto cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-          Sincronizar
+          <span>Sincronizar Tablero</span>
         </button>
       </div>
 
@@ -1873,13 +1873,13 @@ export default function LeaderDashboard({
       </AnimatePresence>
 
       {/* Floating mobile button for Slack Chat */}
-      <div className="xl:hidden fixed bottom-6 right-6 z-45">
+      <div className="xl:hidden fixed bottom-4 right-4 z-40">
         <button
           onClick={() => setIsMobileChatOpen(true)}
-          className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-4.5 py-3 rounded-full shadow-lg shadow-indigo-950/50 hover:shadow-indigo-950/70 transition cursor-pointer relative"
+          className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3.5 py-2.5 sm:px-4.5 sm:py-3 rounded-full shadow-xl shadow-emerald-950/60 hover:shadow-emerald-950/80 transition duration-200 cursor-pointer relative border border-emerald-500/40"
         >
-          <div className="relative">
-            <MessageSquare className="w-5 h-5 text-indigo-200" />
+          <div className="relative flex items-center justify-center">
+            <MessageSquare className="w-4.5 h-4.5 text-white" />
             {hasUnread && (
               <span className="absolute -top-1.5 -right-1.5 flex h-2.5 w-2.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
@@ -1887,8 +1887,11 @@ export default function LeaderDashboard({
               </span>
             )}
           </div>
-          <span className="text-xs font-mono font-bold uppercase tracking-wider">
+          <span className="text-xs font-mono font-bold uppercase tracking-wider hidden sm:inline">
             {config.leaderSlackUsername ? `Chat de Slack (${filteredMessages.length})` : "Chat de Slack"}
+          </span>
+          <span className="text-[11px] font-mono font-bold uppercase tracking-wider sm:hidden">
+            Slack {filteredMessages.length > 0 ? `(${filteredMessages.length})` : ""}
           </span>
         </button>
       </div>

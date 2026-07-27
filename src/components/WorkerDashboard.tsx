@@ -28,6 +28,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Task, WorkerProfile, IdeType, AppConfig, ChatMessage } from "../types";
 import WorkspaceSim from "./WorkspaceSim";
 import MobileCodeEditor from "./MobileCodeEditor";
+import DeveloperProjectHub from "./DeveloperProjectHub";
 import { getExtensionsForIde } from "../lib/ideUtils";
 import { showSuccessAlert, showErrorAlert, showWarningAlert } from "../lib/sweetalert";
 
@@ -797,8 +798,18 @@ export default function WorkerDashboard({
 
       {/* Middle panel: Assigned Tasks & Integrated Workspace */}
       <div className="lg:col-span-6 xl:col-span-8 space-y-6">
+        {/* Featured Developer Project Hub */}
+        <DeveloperProjectHub
+          worker={activeWorker}
+          config={config}
+          favoriteIde={favoriteIde}
+          onNavigateToTasks={() => {
+            document.getElementById("my-assigned-tasks-section")?.scrollIntoView({ behavior: "smooth" });
+          }}
+        />
+
         {/* Tasks list */}
-        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-4">
+        <div id="my-assigned-tasks-section" className="bg-gray-900 border border-gray-800 rounded-2xl p-4 scroll-mt-6">
           <div className="flex items-center justify-between border-b border-gray-800 pb-2 mb-3">
             <div>
               <h2 className="text-sm font-semibold text-white flex items-center gap-1.5">

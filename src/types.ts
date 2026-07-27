@@ -3,6 +3,24 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export interface ProjectConfig {
+  id: string;
+  name: string;
+  repo: string;
+  owner: string;
+  boardId: string;
+  provider?: "github" | "gitlab";
+  description?: string;
+  status?: "activo" | "en_desarrollo" | "completado" | "pausado";
+  defaultBranch?: string;
+  priority?: "alta" | "media" | "baja" | "urgente";
+  assignedWorkerIds?: string[];
+  createdAt?: string;
+  updatedAt?: string;
+  leaderName?: string;
+  documentationUrl?: string;
+}
+
 export interface AppConfig {
   githubToken: string;
   githubOwner: string;
@@ -27,12 +45,15 @@ export interface AppConfig {
   slackBotToken?: string;
   slackWebhookUrl?: string;
   leaderBio?: string;
+  companyName?: string;
   dbProvider?: "json" | "mysql" | "postgres" | "sqlite";
   dbHost?: string;
   dbPort?: string;
   dbUser?: string;
   dbPassword?: string;
   dbName?: string;
+  projects?: ProjectConfig[];
+  activeProjectId?: string;
 }
 
 export interface ChatMessage {
@@ -76,6 +97,11 @@ export interface Task {
   trelloUrl?: string;
   updatedAt: string;
   workerCompleted?: boolean;
+  priority?: "baja" | "media" | "alta" | "urgente";
+  tags?: string[];
+  projectId?: string;
+  pipelineStatus?: "success" | "running" | "failed" | "queued";
+  estimateHours?: number;
 }
 
 export interface BranchLog {

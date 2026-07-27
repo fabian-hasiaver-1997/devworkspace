@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { config as appConfig } from "../config";
 
 // In-memory array to store audit sent emails for debugging/preview
 export interface AuditEmail {
@@ -12,8 +13,6 @@ export interface AuditEmail {
 
 export const auditEmails: AuditEmail[] = [];
 
-let transporter: any = null;
-
 function isPlaceholderOrEmpty(val: string | undefined): boolean {
   if (!val) return true;
   const trimmed = val.trim();
@@ -23,8 +22,11 @@ function isPlaceholderOrEmpty(val: string | undefined): boolean {
     trimmed.startsWith("MY_") ||
     trimmed.includes("placeholder") ||
     trimmed.includes("example.com") ||
+    trimmed.includes("ejemplo.com") ||
     trimmed.includes("tu-correo") ||
-    trimmed.includes("tu-contraseña")
+    trimmed.includes("tu-contraseña") ||
+    trimmed === "password" ||
+    trimmed === "123456"
   ) {
     return true;
   }
@@ -32,10 +34,10 @@ function isPlaceholderOrEmpty(val: string | undefined): boolean {
 }
 
 function getTransporter() {
-  const host = process.env.SMTP_HOST;
-  const port = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : 587;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASSWORD;
+  const host = appConfig.smtp.host;
+  const port = appConfig.smtp.port;
+  const user = appConfig.smtp.user;
+  const pass = appConfig.smtp.password;
 
   if (host && !isPlaceholderOrEmpty(host) && user && !isPlaceholderOrEmpty(user) && pass && !isPlaceholderOrEmpty(pass)) {
     const isGmail = host.toLowerCase().includes("gmail.com") || host.toLowerCase().includes("googlemail.com");
@@ -64,7 +66,7 @@ function getTransporter() {
 }
 
 export async function sendEmail({ to, subject, text, html }: { to: string; subject: string; text: string; html: string }): Promise<boolean> {
-  const from = process.env.SMTP_FROM || process.env.SMTP_USER || "no-reply@devworkspace.local";
+  const from = appConfig.smtp.from;
   const emailId = Math.random().toString(36).substring(2, 11);
 
   // Store in audit log
@@ -107,29 +109,12 @@ ${text}
       console.log(`[EmailService] Real email successfully sent to ${to} via SMTP`);
       return true;
     } else {
-      console.warn(`ℹ️ [EmailService] SMTP not fully configured or disabled. Email to ${to} logged successfully in outbox list.`);
+      console.log(`[EmailService] SMTP not active. Email to ${to} registered safely in local audit outbox.`);
       return true;
     }
   } catch (error: any) {
     const errorMsg = error?.message || "";
-    console.log("ℹ️ [EmailService] Real email transmission via SMTP was skipped or failed. Falling back gracefully to audit log storage.");
-    console.log("SMTP Connection Warning:", errorMsg);
-    
-    if (errorMsg.includes("Invalid login") || errorMsg.includes("535") || errorMsg.includes("Username and Password not accepted") || errorMsg.includes("credential")) {
-      console.warn(`
-ℹ️ [SMTP ADVERTENCIA: AUTENTICACIÓN REQUERIDA]
-El servidor SMTP rechazó las credenciales provistas.
-- Usuario SMTP: ${process.env.SMTP_USER}
-- Si utilizas Gmail, requiere habilitar Verificación en 2 pasos y generar una 'Contraseña de aplicación'.
-`);
-    } else {
-      console.warn(`
-ℹ️ [SMTP ADVERTENCIA DE RED]
-No se pudo conectar con el servidor SMTP (${process.env.SMTP_HOST}:${process.env.SMTP_PORT}).
-`);
-    }
-    // Return true since the email is successfully generated, registered in local audits,
-    // and logged to the system outbox stdout. This keeps application workflows unblocked.
+    console.log(`[EmailService] SMTP network fallback triggered (${errorMsg.slice(0, 80)}). Email to ${to} registered safely in audit outbox.`);
     return true;
   }
 }

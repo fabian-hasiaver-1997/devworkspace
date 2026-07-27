@@ -2,6 +2,7 @@ import mysql from "mysql2/promise";
 import dotenv from "dotenv";
 import net from "net";
 import { ServerState, AppConfig, WorkerProfile, Task, BranchLog, ChatMessage } from "../src/types";
+import { config as appConfig } from "./config";
 
 dotenv.config();
 
@@ -92,11 +93,11 @@ export async function initDb(config?: AppConfig) {
     return;
   }
 
-  const host = config?.dbHost || process.env.DB_HOST || "localhost";
-  const user = config?.dbUser || process.env.DB_USER || "root";
-  const password = config?.dbPassword || process.env.DB_PASSWORD || "";
-  const database = config?.dbName || process.env.DB_NAME || "devworkspace";
-  const port = parseInt(config?.dbPort || process.env.DB_PORT || "3306", 10);
+  const host = config?.dbHost || appConfig.db.host;
+  const user = config?.dbUser || appConfig.db.user;
+  const password = config?.dbPassword || appConfig.db.password;
+  const database = config?.dbName || appConfig.db.name;
+  const port = parseInt(config?.dbPort || appConfig.db.port.toString(), 10);
 
   console.log(`[DB] Attempting to connect to configured ${provider.toUpperCase()} database '${database}' on ${host}:${port} as '${user}'...`);
 
