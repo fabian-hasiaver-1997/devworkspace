@@ -1,0 +1,20 @@
+[
+  {
+    "id": "inv-1786210771448-966",
+    "token": "5de611b0d0b6c9902baa26c85a4093b5be3bffb3770f242a43bce7adc06acc6c",
+    "email": "new-developer@example.com",
+    "createdBy": "leader-1",
+    "createdAt": "2026-08-08T17:39:31.448Z",
+    "expiresAt": "2026-08-15T17:39:31.448Z",
+    "used": false
+  },
+  {
+    "id": "inv-1786210785414-205",
+    "token": "459a25b9b849482d0e277748cfdaceb3b37f0d80ea2bb098fc0a8b069b9036d1",
+    "email": "new-developer@example.com",
+    "createdBy": "leader-1",
+    "createdAt": "2026-08-08T17:39:45.414Z",
+    "expiresAt": "2026-08-15T17:39:45.414Z",
+    "used": false
+  }
+]

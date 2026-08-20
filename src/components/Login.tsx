@@ -23,7 +23,7 @@ import Swal from "sweetalert2";
 interface LoginProps {
   workers: WorkerProfile[];
   config: AppConfig;
-  onLoginSuccess: (session: { role: "leader" | "worker"; workerId?: string }) => void;
+  onLoginSuccess: (session: { role: "leader" | "worker"; workerId?: string; token?: string }) => void;
   setIsRegistering: (isRegistering: boolean) => void;
 }
 
@@ -106,10 +106,13 @@ export default function Login({ onLoginSuccess, setIsRegistering }: LoginProps) 
 
       if (response.ok && data.success) {
         const mappedRole = data.user.role === "project_leader" ? "leader" : "worker";
-        
+        if (data.token) {
+          sessionStorage.setItem("autoflow_token", data.token);
+        }
         onLoginSuccess({
           role: mappedRole,
           workerId: mappedRole === "worker" ? data.user.id : undefined,
+          token: data.token
         });
       } else {
         setError(data.error || "Credenciales incorrectas. Intenta de nuevo.");

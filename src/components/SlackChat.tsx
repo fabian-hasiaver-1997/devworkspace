@@ -23,6 +23,7 @@ import {
   Info
 } from "lucide-react";
 import { SlackChannel, SlackUser, SlackMessage, SlackIntegrationStatus } from "../types";
+import { apiFetch } from "../lib/apiClient";
 
 interface SlackChatProps {
   currentUser?: { name: string; avatarUrl?: string; role?: string };
@@ -72,13 +73,13 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
   // Fetch initial status & lists
   const fetchStatusAndChannels = async () => {
     try {
-      const statusRes = await fetch("/api/slack/status");
+      const statusRes = await apiFetch("/api/slack/status");
       const statusData = await statusRes.json();
       if (statusData.success && statusData.status) {
         setSlackStatus(statusData.status);
       }
 
-      const channelsRes = await fetch("/api/slack/channels");
+      const channelsRes = await apiFetch("/api/slack/channels");
       const channelsData = await channelsRes.json();
       if (channelsData.success && Array.isArray(channelsData.channels)) {
         setChannels(channelsData.channels);
@@ -87,7 +88,7 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
         }
       }
 
-      const usersRes = await fetch("/api/slack/users");
+      const usersRes = await apiFetch("/api/slack/users");
       const usersData = await usersRes.json();
       if (usersData.success && Array.isArray(usersData.users)) {
         setUsers(usersData.users);

@@ -26,6 +26,7 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { AppConfig, IdeType, WorkerProfile } from "../types";
 import { showSuccessAlert } from "../lib/sweetalert";
+import { apiFetch } from "../lib/apiClient";
 
 interface AssignedProjectData {
   id: string;
@@ -80,7 +81,7 @@ export default function DeveloperProjectHub({
   const fetchMyProject = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/worker/my-project?workerId=${encodeURIComponent(worker.id)}`, {
+      const res = await apiFetch(`/api/worker/my-project?workerId=${encodeURIComponent(worker.id)}`, {
         headers: { "x-worker-id": worker.id }
       });
       const data = await res.json();

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Settings, Save, User, Github, Gitlab, Slack, ArrowLeft, Image as ImageIcon } from "lucide-react";
 import { WorkerProfile } from "../types";
 import { showSuccessAlert, showErrorAlert } from "../lib/sweetalert";
+import { apiFetch } from "../lib/apiClient";
 
 interface WorkerConfigPanelProps {
   worker: WorkerProfile;
@@ -65,7 +66,7 @@ export default function WorkerConfigPanel({ worker, onRefreshState, onBack }: Wo
     e.preventDefault();
     setSaving(true);
     try {
-      const response = await fetch("/api/workers", {
+      const response = await apiFetch("/api/workers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
