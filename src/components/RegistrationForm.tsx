@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Code2, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import { apiFetch } from '../lib/apiClient';
 
 interface RegistrationFormProps {
   onBackToLogin?: () => void;
@@ -40,7 +41,7 @@ export const RegistrationForm: React.FC<RegistrationFormProps> = ({ onBackToLogi
     
     setLoading(true);
     try {
-      const response = await fetch('/api/auth/register', {
+      const response = await apiFetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(formData)

@@ -93,15 +93,29 @@ export class DatabaseManager {
       console.log(`[DatabaseManager] Successfully initialized database engine: ${provider.toUpperCase()}`);
     } catch (err: any) {
       console.warn(`[DatabaseManager] Could not initialize engine '${provider}': ${err.message}. Falling back to SQLite local database.`);
+      const sqlitePath = path.join(process.cwd(), "server-sqlite.db");
       try {
-        const sqliteAdapter = new SqliteAdapter({ filePath: path.join(process.cwd(), "server-sqlite.db") });
+        const sqliteAdapter = new SqliteAdapter({ filePath: sqlitePath });
         await sqliteAdapter.connect();
         await MigrationEngine.runMigrations(sqliteAdapter);
         this.activeAdapter = sqliteAdapter;
-        this.currentConfig = { provider: "sqlite", filePath: path.join(process.cwd(), "server-sqlite.db") };
+        this.currentConfig = { provider: "sqlite", filePath: sqlitePath };
       } catch (sqliteErr: any) {
-        console.error("[DatabaseManager] Critical: Failed to fallback to SQLite:", sqliteErr);
-        this.activeAdapter = null;
+        console.warn("[DatabaseManager] SQLite encountered an error, attempting auto-repair:", sqliteErr.message);
+        try {
+          if (fs.existsSync(sqlitePath)) {
+            fs.unlinkSync(sqlitePath);
+          }
+          const freshAdapter = new SqliteAdapter({ filePath: sqlitePath });
+          await freshAdapter.connect();
+          await MigrationEngine.runMigrations(freshAdapter);
+          this.activeAdapter = freshAdapter;
+          this.currentConfig = { provider: "sqlite", filePath: sqlitePath };
+          console.log("[DatabaseManager] Auto-repaired fresh SQLite database successfully.");
+        } catch (repairErr: any) {
+          console.error("[DatabaseManager] Critical: Failed to fallback to SQLite:", repairErr);
+          this.activeAdapter = null;
+        }
       }
     }
   }
@@ -302,6 +316,9 @@ export class DatabaseManager {
   }
 
   public async getHealthStatus(): Promise<HealthCheckResult> {
+    if (!this.activeAdapter) {
+      await this.init().catch(() => {});
+    }
     if (!this.activeAdapter || !this.activeAdapter.isConnected()) {
       return {
         connected: false,

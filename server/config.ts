@@ -15,8 +15,11 @@ if (isProduction) {
 }
 
 export const config = {
-  port: parseInt(process.env.PORT || process.env.APP_PORT || "3000", 10),
+  port: 3000,
   nodeEnv,
+  isProduction,
+  isDesktop: process.env.DEVWORKSPACE_DESKTOP === "true",
+  allowedOrigin: process.env.ALLOWED_ORIGIN || "*",
   jwtSecret: process.env.JWT_SECRET || "devworkspace_jwt_secret_key_2026",
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "24h",
   encryptionKey: process.env.ENCRYPTION_KEY || "devworkspace_default_master_encryption_key_2026",
@@ -37,7 +40,7 @@ export const config = {
     from: process.env.SMTP_FROM || process.env.SMTP_USER || "no-reply@devworkspace.local",
   },
   geminiApiKey: process.env.GEMINI_API_KEY || "",
-  appUrl: process.env.APP_URL || "http://localhost:3000",
+  appUrl: process.env.APP_URL || "",
   slack: {
     botToken: process.env.SLACK_BOT_TOKEN || "",
     appToken: process.env.SLACK_APP_TOKEN || "",

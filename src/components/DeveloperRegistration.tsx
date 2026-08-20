@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { motion } from "motion/react";
 import { Code2, AlertCircle, CheckCircle2, Loader2, Key, Mail, User, ShieldAlert, ArrowLeft } from "lucide-react";
+import { apiFetch } from "../lib/apiClient";
 
 interface DeveloperRegistrationProps {
   onBackToLogin?: () => void;
@@ -31,7 +32,7 @@ export const DeveloperRegistration: React.FC<DeveloperRegistrationProps> = ({ on
 
     if (activeToken) {
       setFormData(prev => ({ ...prev, invitationToken: activeToken }));
-      fetch(`/api/invitations/verify?token=${activeToken}`)
+      apiFetch(`/api/invitations/verify?token=${activeToken}`)
         .then(res => res.json())
         .then(data => {
           setInvitationInfo(data);
@@ -71,7 +72,7 @@ export const DeveloperRegistration: React.FC<DeveloperRegistrationProps> = ({ on
 
     setLoading(true);
     try {
-      const response = await fetch("/api/auth/register-developer", {
+      const response = await apiFetch("/api/auth/register-developer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData)

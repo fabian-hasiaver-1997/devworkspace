@@ -19,6 +19,7 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { WorkerProfile, AppConfig } from "../types";
 import Swal from "sweetalert2";
+import { apiFetch } from "../lib/apiClient";
 
 interface LoginProps {
   workers: WorkerProfile[];
@@ -60,7 +61,7 @@ export default function Login({ onLoginSuccess, setIsRegistering }: LoginProps) 
   const fetchOutboxEmails = async () => {
     try {
       setIsRefreshingInbox(true);
-      const res = await fetch("/api/email-outbox");
+      const res = await apiFetch("/api/email-outbox");
       const contentType = res.headers.get("content-type");
       if (res.ok && contentType && contentType.includes("application/json")) {
         const data = await res.json();
@@ -93,7 +94,7 @@ export default function Login({ onLoginSuccess, setIsRegistering }: LoginProps) 
     }
 
     try {
-      const response = await fetch("/api/auth/login", {
+      const response = await apiFetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -137,7 +138,7 @@ export default function Login({ onLoginSuccess, setIsRegistering }: LoginProps) 
     }
 
     try {
-      const res = await fetch("/api/auth/forgot-password", {
+      const res = await apiFetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: recoveryEmail.trim() })
@@ -190,7 +191,7 @@ export default function Login({ onLoginSuccess, setIsRegistering }: LoginProps) 
     }
 
     try {
-      const res = await fetch("/api/auth/reset-password", {
+      const res = await apiFetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -206,7 +207,7 @@ export default function Login({ onLoginSuccess, setIsRegistering }: LoginProps) 
         Swal.fire({
           icon: "success",
           title: "¡Contraseña Actualizada!",
-          text: "Tu contraseña ha sido actualizada en la base de datos MySQL con éxito. Ya puedes iniciar sesión.",
+          text: "Tu contraseña ha sido actualizada con éxito. Ya puedes iniciar sesión.",
           background: "#111827",
           color: "#fff",
           confirmButtonColor: "#10b981"

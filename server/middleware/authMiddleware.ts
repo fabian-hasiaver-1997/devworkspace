@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { verifyToken, JwtUserPayload } from "../services/authService";
-import { userRepository } from "../database/repositories";
+import { identityService } from "../identity/IdentityService";
 import { recordAuditLog } from "../services/securityService";
 
 export interface AuthenticatedUser {
@@ -57,20 +57,24 @@ export async function authenticateToken(req: AuthenticatedRequest, res: Response
     return res.status(401).json({ error: "Sesión inválida o token JWT expirado. Por favor inicia sesión nuevamente." });
   }
 
-  // Look up user from repository to get current status and verified details
-  let dbUser = await userRepository.findById(payload.userId);
-  if (!dbUser && payload.email) {
-    dbUser = await userRepository.findByEmail(payload.email);
+  // Look up user from Identity Layer to get current status and verified details
+  let identityUser = await identityService.findById(payload.userId);
+  if (!identityUser && payload.email) {
+    identityUser = await identityService.findByEmail(payload.email);
   }
 
-  const role = dbUser ? dbUser.role : (payload.role as any || "developer");
-  const isApproved = dbUser && dbUser.isApproved !== undefined ? dbUser.isApproved : true;
+  const isLeader = identityUser
+    ? identityUser.role === "PROJECT_LEADER"
+    : (payload.role === "project_leader" || payload.role === "leader");
+
+  const role = isLeader ? "project_leader" : "developer";
+  const isApproved = identityUser && identityUser.isApproved !== undefined ? identityUser.isApproved : true;
 
   req.user = {
-    userId: dbUser ? dbUser.id : payload.userId,
+    userId: identityUser ? identityUser.id : payload.userId,
     role,
-    email: dbUser ? dbUser.email : payload.email,
-    fullName: dbUser ? dbUser.fullName : undefined,
+    email: identityUser ? identityUser.email : payload.email,
+    fullName: identityUser ? identityUser.name : undefined,
     isApproved
   };
 

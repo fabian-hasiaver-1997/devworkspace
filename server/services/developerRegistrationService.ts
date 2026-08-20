@@ -1,8 +1,8 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { userRepository, configRepository } from "../database/repositories";
-import { hashPassword, generateToken } from "./authService";
+import { identityService } from "../identity/IdentityService";
+import { authenticationService } from "../identity/AuthenticationService";
 import { recordAuditLog } from "./securityService";
 import { sendDeveloperRegistrationEmail, sendApprovalEmail } from "./emailService";
 
@@ -221,7 +221,7 @@ export class DeveloperRegistrationService {
     }
 
     // Check duplicate
-    if (await userRepository.emailExists(cleanEmail)) {
+    if (await identityService.emailExists(cleanEmail)) {
       throw new Error("Ya existe una cuenta registrada con este correo electrónico.");
     }
 
@@ -250,20 +250,19 @@ export class DeveloperRegistrationService {
       isApproved = false; // Requires manual Project Leader approval
     }
 
-    const passwordHash = await hashPassword(password);
+    const passwordHash = await authenticationService.hashPassword(password);
+    const userId = "dev-" + Date.now();
 
-    // SERVER STRICTLY SETS ROLE TO "developer"
-    const user = await userRepository.register({
-      fullName: fullName.trim(),
+    // SERVER STRICTLY SETS ROLE TO "DEVELOPER"
+    const user = await identityService.createUser({
+      id: userId,
+      name: fullName.trim(),
       email: cleanEmail,
       passwordHash,
-      role: "developer" // FORCED ROLE
+      role: "DEVELOPER",
+      isApproved,
+      specialty: specialty || "Fullstack"
     });
-
-    // Update approval status in user repository
-    if (userRepository.updateApprovalStatus) {
-      await userRepository.updateApprovalStatus(user.id, isApproved);
-    }
 
     // Mark invitation token as used if applicable
     if (validatedInvitation) {
@@ -279,7 +278,7 @@ export class DeveloperRegistrationService {
 
     let jwtToken: string | undefined;
     if (isApproved) {
-      jwtToken = generateToken(user.id, "developer", cleanEmail);
+      jwtToken = authenticationService.generateToken(user.id, "developer", cleanEmail);
       sendDeveloperRegistrationEmail(cleanEmail, fullName.trim()).catch(e => console.error(e));
     }
 
@@ -296,7 +295,7 @@ export class DeveloperRegistrationService {
       success: true,
       user: {
         id: user.id,
-        fullName: fullName.trim(),
+        fullName: user.name,
         email: cleanEmail,
         role: "developer",
         isApproved
@@ -311,8 +310,18 @@ export class DeveloperRegistrationService {
 
   public async getPendingDevelopers(): Promise<any[]> {
     try {
-      const users = await userRepository.findAll();
-      return users.filter(u => u.role === "developer" && u.isApproved === false);
+      const users = await identityService.findAll();
+      return users
+        .filter(u => u.role === "DEVELOPER" && u.isApproved === false)
+        .map(u => ({
+          id: u.id,
+          fullName: u.name,
+          email: u.email,
+          role: "developer",
+          isApproved: u.isApproved,
+          createdAt: u.createdAt,
+          specialty: u.specialty
+        }));
     } catch (e) {
       return [];
     }
@@ -323,15 +332,15 @@ export class DeveloperRegistrationService {
   }
 
   public async approveDeveloper(userId: string, approved: boolean, leaderUserId: string): Promise<{ success: boolean; message: string }> {
-    const user = await userRepository.findById(userId);
+    const user = await identityService.findById(userId);
     if (!user) {
       throw new Error("Developer no encontrado.");
     }
 
-    await userRepository.updateApprovalStatus(userId, approved);
+    await identityService.updateUser(userId, { isApproved: approved });
 
     if (approved && user.email) {
-      sendApprovalEmail(user.email, user.fullName || "Developer").catch(e => console.error(e));
+      sendApprovalEmail(user.email, user.name || "Developer").catch(e => console.error(e));
     }
 
     recordAuditLog({

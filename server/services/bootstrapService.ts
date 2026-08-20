@@ -1,10 +1,11 @@
 import fs from "fs";
 import path from "path";
-import { userRepository, configRepository } from "../database/repositories";
-import { hashPassword, generateToken } from "./authService";
+import { identityService } from "../identity/IdentityService";
+import { authenticationService } from "../identity/AuthenticationService";
+import { applicationStore } from "../application/ApplicationStore";
 import { recordAuditLog } from "./securityService";
-import { DatabaseManager } from "../database/DatabaseManager";
-import { DbEngineType, DbConnectionInfo } from "../database/DatabaseAdapter";
+import { DbConnectionInfo } from "../database/DatabaseAdapter";
+import { configRepository, userRepository } from "../database/repositories";
 
 export type BootstrapState = 
   | "UNINITIALIZED"
@@ -81,44 +82,37 @@ export class BootstrapService {
     bootstrapCompleted: boolean;
     leaderEmail?: string;
     activeStorage: string;
+    identityReady: boolean;
   }> {
     const fileData = loadBootstrapFile();
     
-    // Check if leader exists in active database
-    let hasLeaderInDb = false;
-    let leaderEmail = fileData.leader?.email;
+    // Check if leader exists in Identity Layer
+    const hasLeaderInIdentity = await identityService.hasProjectLeader();
+    const leaders = await identityService.findLeaders();
+    let leaderEmail = leaders.length > 0 ? leaders[0].email : fileData.leader?.email;
 
-    try {
-      const leaders = await userRepository.findLeaders();
-      if (leaders && leaders.length > 0) {
-        hasLeaderInDb = true;
-        leaderEmail = leaders[0].email;
-      }
-    } catch (e) {
-      // Database might not be initialized yet
-    }
-
-    const hasLeader = fileData.leaderCreated || hasLeaderInDb;
+    const hasLeader = fileData.leaderCreated || hasLeaderInIdentity;
     let state: BootstrapState = fileData.state;
 
     if (hasLeader && fileData.bootstrapCompleted) {
       state = "READY";
     } else if (hasLeader && !fileData.bootstrapCompleted) {
-      if (state === "UNINITIALIZED") state = "LEADER_CREATED";
+      state = "LEADER_CREATED";
     } else if (!hasLeader) {
       state = "UNINITIALIZED";
     }
 
-      const dbHealth = await DatabaseManager.getInstance().getHealthStatus();
-      const activeStorage = dbHealth.engine || "local";
+    const appStatus = await applicationStore.getStatus();
+    const activeStorage = appStatus.provider || "local";
 
-      return {
-        state,
-        hasLeader,
-        bootstrapCompleted: fileData.bootstrapCompleted || (hasLeaderInDb && fileData.leaderCreated),
-        leaderEmail,
-        activeStorage
-      };
+    return {
+      state,
+      hasLeader,
+      bootstrapCompleted: fileData.bootstrapCompleted || (hasLeaderInIdentity && fileData.leaderCreated),
+      leaderEmail,
+      activeStorage,
+      identityReady: identityService.isReady()
+    };
   }
 
   public async createInitialLeader(params: {
@@ -129,7 +123,7 @@ export class BootstrapService {
   }): Promise<{ success: boolean; token?: string; user?: any; message?: string }> {
     const status = await this.getStatus();
     
-    // Rule 22: BOOTSTRAP LOCK - Once Project Leader is created, block bootstrap creation
+    // Rule: BOOTSTRAP LOCK - Once Project Leader is created, block bootstrap creation
     if (status.hasLeader) {
       recordAuditLog({
         userId: params.email || "unknown",
@@ -170,10 +164,20 @@ export class BootstrapService {
       throw new Error("Contraseña inválida. Debe tener al menos 8 caracteres, incluir mayúscula, minúscula, número y carácter especial, sin espacios.");
     }
 
-    const passwordHash = await hashPassword(password);
+    const passwordHash = await authenticationService.hashPassword(password);
     const userId = "leader-" + Date.now();
 
-    // 1. Save in local bootstrap file (Bootstrap Storage)
+    // 1. Create in Identity Layer
+    const createdUser = await identityService.createUser({
+      id: userId,
+      name: fullName.trim(),
+      email: cleanEmail,
+      passwordHash,
+      role: "PROJECT_LEADER",
+      isApproved: true
+    });
+
+    // 2. Save in local bootstrap file
     const fileData = loadBootstrapFile();
     fileData.leaderCreated = true;
     fileData.state = "LEADER_CREATED";
@@ -186,13 +190,13 @@ export class BootstrapService {
     };
     saveBootstrapFile(fileData);
 
-    // 2. Try saving into database if repository is accessible
+    // 3. Keep repository in sync for compatibility
     try {
       await userRepository.register({
         fullName: fullName.trim(),
         email: cleanEmail,
         passwordHash,
-        role: "project_leader" // SERVER ENFORCED ROLE
+        role: "project_leader"
       });
       await configRepository.saveConfig({
         githubToken: "",
@@ -209,10 +213,10 @@ export class BootstrapService {
         leaderPassword: passwordHash
       });
     } catch (e) {
-      console.warn("[BootstrapService] Database save skipped during bootstrap (using local storage):", e);
+      console.warn("[BootstrapService] Warning writing to config repository during bootstrap:", e);
     }
 
-    const token = generateToken(userId, "project_leader", cleanEmail);
+    const token = authenticationService.generateToken(userId, "project_leader", cleanEmail);
 
     recordAuditLog({
       userId,
@@ -232,7 +236,7 @@ export class BootstrapService {
         email: cleanEmail,
         role: "project_leader"
       },
-      message: "Project Leader inicial creado con éxito. Procede a configurar la persistencia."
+      message: "Project Leader inicial creado con éxito en la capa de identidad independiente. Procede a configurar la base de datos de la aplicación."
     };
   }
 
@@ -240,62 +244,24 @@ export class BootstrapService {
     provider: string,
     info: DbConnectionInfo
   ): Promise<{ success: boolean; message: string; state: BootstrapState }> {
-    const p = (provider || "sqlite").toLowerCase().trim() as DbEngineType | "json";
+    const p = (provider || "sqlite").toLowerCase().trim();
     
-    // Test connection first
-    const testResult = await DatabaseManager.getInstance().testConnection(p, info);
-    if (!testResult.success) {
-      throw new Error(`Prueba de conexión fallida: ${testResult.message}`);
+    // Test connection first if external DB
+    if (p !== "local" && p !== "json") {
+      const testResult = await applicationStore.test(p, info);
+      if (!testResult.success) {
+        throw new Error(`Prueba de conexión fallida: ${testResult.message}`);
+      }
     }
 
     const fileData = loadBootstrapFile();
     fileData.state = "STORAGE_CONFIGURING";
     saveBootstrapFile(fileData);
 
-    // Switch engine or initialize
-    if (p !== "json") {
-      const adapter = DatabaseManager.getInstance().createAdapter(p, info);
-      await adapter.connect();
-
-      // Run migrations on target adapter
-      const { MigrationEngine } = await import("../database/migrations/MigrationEngine");
-      await MigrationEngine.runMigrations(adapter);
-
-      // Migrate Leader if exists in bootstrap storage
-      if (fileData.leader) {
-        const existingInDb = await adapter.query("SELECT * FROM users WHERE email = ?", [fileData.leader.email]);
-        if (!existingInDb || existingInDb.length === 0) {
-          await adapter.execute(`
-            INSERT INTO users (id, name, email, password_hash, role, is_approved, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'project_leader', 1, ?, ?)
-          `, [
-            fileData.leader.id,
-            fileData.leader.fullName,
-            fileData.leader.email,
-            fileData.leader.passwordHash,
-            fileData.leader.createdAt,
-            new Date().toISOString()
-          ]);
-        }
-      }
-
-      await DatabaseManager.getInstance().init({
-        dbProvider: p as any,
-        dbHost: info.host,
-        dbPort: info.port ? String(info.port) : undefined,
-        dbUser: info.user,
-        dbPassword: info.password,
-        dbName: info.database,
-        trelloKey: "",
-        trelloToken: "",
-        githubToken: "",
-        githubOwner: "",
-        githubRepo: "",
-        trelloBoardId: "",
-        trelloToDoListId: "",
-        trelloInProgressListId: "",
-        trelloDoneListId: ""
-      });
+    // Configure ApplicationStore
+    const configResult = await applicationStore.configure(p === "local" ? "sqlite" : p, info);
+    if (!configResult.success) {
+      throw new Error(`Error configurando motor de base de datos: ${configResult.message}`);
     }
 
     const mappedInfo = {
@@ -323,7 +289,7 @@ export class BootstrapService {
 
     return {
       success: true,
-      message: `Sistema de almacenamiento ${p.toUpperCase()} configurado e inicializado correctamente.`,
+      message: `Capa de datos de aplicación (${p.toUpperCase()}) configurada exitosamente.`,
       state: "READY"
     };
   }

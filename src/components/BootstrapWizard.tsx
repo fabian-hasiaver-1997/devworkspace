@@ -16,6 +16,7 @@ import {
   Sparkles,
   Lock
 } from "lucide-react";
+import { apiFetch } from "../lib/apiClient";
 
 interface BootstrapWizardProps {
   onBootstrapComplete: (token: string, leaderEmail: string) => void;
@@ -63,7 +64,7 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({ onBootstrapCom
 
     setLoading(true);
     try {
-      const response = await fetch("/api/bootstrap/create-leader", {
+      const response = await apiFetch("/api/bootstrap/create-leader", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(leaderForm)
@@ -102,7 +103,7 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({ onBootstrapCom
     setLoading(true);
 
     try {
-      const response = await fetch("/api/database/test", {
+      const response = await apiFetch("/api/database/test", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -134,7 +135,7 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({ onBootstrapCom
     setLoading(true);
 
     try {
-      const response = await fetch("/api/bootstrap/configure-storage", {
+      const response = await apiFetch("/api/bootstrap/configure-storage", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -183,7 +184,7 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({ onBootstrapCom
         {/* Welcome Banner */}
         <div className="text-center space-y-2 mb-8">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 bg-indigo-950/60 border border-indigo-800/50 rounded-full text-indigo-400 text-xs font-mono font-semibold tracking-wider uppercase">
-            <Sparkles className="w-3.5 h-3.5" /> First Run Setup • DevWorkspace v0.01.12
+            <Sparkles className="w-3.5 h-3.5" /> Configuración Inicial • DevWorkspace
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Bienvenido a DevWorkspace</h1>
           <p className="text-xs sm:text-sm text-gray-400 max-w-md mx-auto">

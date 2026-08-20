@@ -28,11 +28,27 @@ import Login from "./components/Login";
 import { RegistrationForm } from "./components/RegistrationForm";
 import { BootstrapWizard } from "./components/BootstrapWizard";
 import { DeveloperRegistration } from "./components/DeveloperRegistration";
+import { StartupScreen } from "./components/StartupScreen";
 import { apiFetch } from "./lib/apiClient";
 
 export default function App() {
   const [state, setState] = useState<ServerState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [startupError, setStartupError] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<{
+    apiConnected: boolean;
+    storageEngine: string;
+    storageConnected: boolean;
+    hasLeader: boolean;
+    bootstrapCompleted: boolean;
+    errorMessage?: string;
+  }>({
+    apiConnected: false,
+    storageEngine: "local",
+    storageConnected: true,
+    hasLeader: true,
+    bootstrapCompleted: true
+  });
   
   // Session management: store role and logged-in worker ID
   const [session, setSession] = useState<{ role: "leader" | "worker"; workerId?: string } | null>(() => {
@@ -77,20 +93,52 @@ export default function App() {
   // Fetch initial state from Express backend
   const fetchState = async () => {
     try {
-      const bsRes = await fetch("/api/bootstrap/status");
-      if (bsRes.ok) {
-        const bsData = await bsRes.json();
-        setBootstrapStatus(bsData);
+      // 1. Check API & Storage Health
+      const healthRes = await apiFetch("/api/health").catch(() => null);
+      if (healthRes && healthRes.ok) {
+        const healthData = await healthRes.json().catch(() => null);
+        if (healthData) {
+          setDiagnostics(prev => ({
+            ...prev,
+            apiConnected: true,
+            storageEngine: healthData.database?.engine || "sqlite",
+            storageConnected: healthData.storage?.status === "connected" || healthData.storage?.status === "ready",
+            hasLeader: healthData.bootstrap?.hasLeader ?? true,
+            bootstrapCompleted: healthData.bootstrap?.bootstrapCompleted ?? true,
+            errorMessage: undefined
+          }));
+        }
       }
 
+      // 2. Check Bootstrap Status
+      const bsRes = await apiFetch("/api/bootstrap/status").catch(() => null);
+      if (bsRes && bsRes.ok) {
+        const bsData = await bsRes.json().catch(() => null);
+        if (bsData) {
+          setBootstrapStatus(bsData);
+          setDiagnostics(prev => ({
+            ...prev,
+            hasLeader: bsData.hasLeader,
+            bootstrapCompleted: bsData.bootstrapCompleted
+          }));
+        }
+      }
+
+      // 3. Fetch App State
       const response = await apiFetch("/api/state");
       const contentType = response.headers.get("content-type");
       if (response.ok && contentType && contentType.includes("application/json")) {
         const data: ServerState = await response.json();
         setState(data);
+        setStartupError(null);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error loading state from server:", error);
+      setStartupError(error?.message || "No se pudo establecer conexión con el backend.");
+      setDiagnostics(prev => ({
+        ...prev,
+        errorMessage: error?.message || "Error al conectar con la API"
+      }));
     } finally {
       setLoading(false);
     }
@@ -245,11 +293,19 @@ export default function App() {
 
   if (loading || !state) {
     return (
-      <div className="min-h-screen bg-[#0d1117] flex flex-col items-center justify-center font-sans">
-        <Loader2 className="w-8 h-8 text-emerald-500 animate-spin mb-4" />
-        <p className="text-sm text-gray-300 font-medium font-mono">Iniciando DevWorkspace Automator...</p>
-        <p className="text-xs text-gray-500 mt-1 font-mono">Conectando con el servidor Express en puerto 3000</p>
-      </div>
+      <StartupScreen
+        status={startupError ? "ERROR" : "STARTING"}
+        diagnostics={diagnostics}
+        onRetry={() => {
+          setLoading(true);
+          setStartupError(null);
+          fetchState();
+        }}
+        onContinueAnyway={() => {
+          setLoading(false);
+          setStartupError(null);
+        }}
+      />
     );
   }
 

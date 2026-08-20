@@ -1,14 +1,15 @@
 {
-  "name": "react-example",
+  "name": "devworkspace-automator",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.01.31",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "test": "tsx server/tests/runTests.ts",
-    "clean": "rm -rf dist server.js server-db.json",
+    "desktop:build": "npm run build && esbuild electron/main.ts --bundle --platform=node --outfile=dist-electron/main.js --external:electron && esbuild electron/preload.ts --bundle --platform=node --outfile=dist-electron/preload.js --external:electron",
+    "clean": "rm -rf dist dist-electron server.js server-db.json",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
