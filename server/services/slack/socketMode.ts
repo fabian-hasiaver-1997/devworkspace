@@ -24,6 +24,14 @@ export async function startSlackSocketMode(customAppToken?: string): Promise<{
     };
   }
 
+  if (!appToken.startsWith("xapp-")) {
+    console.log("[SlackSocketMode] SLACK_APP_TOKEN must start with 'xapp-' (App-Level Token). Socket Mode listener disabled.");
+    return {
+      success: false,
+      message: "SLACK_APP_TOKEN must start with 'xapp-' (App-Level Token). Socket Mode listener disabled.",
+    };
+  }
+
   // If already connected with the same token, don't restart
   if (socketModeClient && currentAppToken === appToken && isConnected) {
     return {

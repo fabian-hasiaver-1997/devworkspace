@@ -92,7 +92,7 @@ export async function getSlackUserInfo(userId: string, customToken?: string): Pr
         realName: u.profile?.real_name || u.real_name || u.name || "",
         avatarUrl: u.profile?.image_192 || u.profile?.image_512 || u.profile?.image_48 || "",
         isBot: !!u.is_bot,
-        isOnline: u.presence === "active",
+        isOnline: (u as any).presence === "active",
         statusText: u.profile?.status_text || "",
       };
       userCache.set(userId, slackUser);

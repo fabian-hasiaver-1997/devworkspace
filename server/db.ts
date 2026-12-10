@@ -14,7 +14,7 @@ let isConnected = false;
 export async function testDbConnection(config: Partial<AppConfig>): Promise<{ success: boolean; message: string }> {
   const provider = config.dbProvider || "mysql";
 
-  if (provider === "sqlite") {
+  if (provider === "sqlite" || provider === "json") {
     return {
       success: true,
       message: `¡Modo de almacenamiento local (${provider.toUpperCase()}) activo! No requiere de servidores externos.`
@@ -33,7 +33,7 @@ export async function testDbConnection(config: Partial<AppConfig>): Promise<{ su
   const database = config.dbName || appConfig.db.name || "devworkspace";
   const port = parseInt(config.dbPort || appConfig.db.port.toString() || "3306", 10);
 
-  if (provider === "mysql" || provider === "json") {
+  if (provider === "mysql") {
     let lastErrMsg = "";
     for (const host of hostCandidates) {
       try {
@@ -135,7 +135,7 @@ async function migrateJsonUsersToMysql(connection: mysql.PoolConnection) {
 export async function initDb(config?: AppConfig) {
   const provider = config?.dbProvider || appConfig.db.provider;
 
-  if (provider === "sqlite") {
+  if (provider === "sqlite" || provider === "json") {
     console.log(`[DB] Using portable local storage (${provider.toUpperCase()}). External DB connection skipped.`);
     pool = null;
     isConnected = false;
