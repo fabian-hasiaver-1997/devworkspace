@@ -34,7 +34,6 @@ import {
 import { Task, IdeType, AppConfig, WorkerProfile } from "../types";
 import { getExtensionsForIde } from "../lib/ideUtils";
 import { showSuccessAlert, showErrorAlert, showWarningAlert } from "../lib/sweetalert";
-import { apiFetch } from "../lib/apiClient";
 
 interface WorkspaceSimProps {
   task: Task;
@@ -243,7 +242,7 @@ export default function WorkspaceSim({
     }
 
     try {
-      const response = await apiFetch("/api/terminal/run", {
+      const response = await fetch("/api/terminal/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -304,7 +303,7 @@ export default function WorkspaceSim({
     setTerminalLogs(prev => [...prev, `[COPILOT] Conectando con Gemini 3.5 para analizar el código y generar solución...`]);
 
     try {
-      const response = await apiFetch("/api/ai/suggest", {
+      const response = await fetch("/api/ai/suggest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

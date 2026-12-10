@@ -48,7 +48,6 @@ export interface AppConfig {
   slackWebhookUrl?: string;
   leaderBio?: string;
   companyName?: string;
-  smtpPassword?: string;
   dbProvider?: "json" | "mysql" | "postgres" | "sqlite";
   dbHost?: string;
   dbPort?: string;

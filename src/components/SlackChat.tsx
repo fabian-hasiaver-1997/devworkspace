@@ -23,7 +23,6 @@ import {
   Info
 } from "lucide-react";
 import { SlackChannel, SlackUser, SlackMessage, SlackIntegrationStatus } from "../types";
-import { apiFetch } from "../lib/apiClient";
 
 interface SlackChatProps {
   currentUser?: { name: string; avatarUrl?: string; role?: string };
@@ -73,13 +72,13 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
   // Fetch initial status & lists
   const fetchStatusAndChannels = async () => {
     try {
-      const statusRes = await apiFetch("/api/slack/status");
+      const statusRes = await fetch("/api/slack/status");
       const statusData = await statusRes.json();
       if (statusData.success && statusData.status) {
         setSlackStatus(statusData.status);
       }
 
-      const channelsRes = await apiFetch("/api/slack/channels");
+      const channelsRes = await fetch("/api/slack/channels");
       const channelsData = await channelsRes.json();
       if (channelsData.success && Array.isArray(channelsData.channels)) {
         setChannels(channelsData.channels);
@@ -88,7 +87,7 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
         }
       }
 
-      const usersRes = await apiFetch("/api/slack/users");
+      const usersRes = await fetch("/api/slack/users");
       const usersData = await usersRes.json();
       if (usersData.success && Array.isArray(usersData.users)) {
         setUsers(usersData.users);
@@ -208,7 +207,7 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
   const loadChannelMessages = async (channelId: string, cursor?: string) => {
     setLoadingMessages(true);
     try {
-      const res = await apiFetch(`/api/slack/messages?channelId=${channelId}${cursor ? `&cursor=${cursor}` : ""}`);
+      const res = await fetch(`/api/slack/messages?channelId=${channelId}${cursor ? `&cursor=${cursor}` : ""}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.messages)) {
         if (cursor) {
@@ -259,7 +258,7 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
     setInputText("");
 
     try {
-      const res = await apiFetch("/api/slack/messages", {
+      const res = await fetch("/api/slack/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -281,7 +280,7 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
     setActiveThreadMessage(msg);
     setLoadingThread(true);
     try {
-      const res = await apiFetch(`/api/slack/messages?channelId=${msg.channelId}&threadTs=${msg.ts}`);
+      const res = await fetch(`/api/slack/messages?channelId=${msg.channelId}&threadTs=${msg.ts}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.messages)) {
         setThreadMessages(data.messages);
@@ -302,7 +301,7 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
     setThreadInputText("");
 
     try {
-      const res = await apiFetch("/api/slack/messages", {
+      const res = await fetch("/api/slack/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -327,11 +326,11 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
 
     try {
       if (existingReaction) {
-        await apiFetch(`/api/slack/reactions?channelId=${msg.channelId}&ts=${msg.ts}&emoji=${emoji}`, {
+        await fetch(`/api/slack/reactions?channelId=${msg.channelId}&ts=${msg.ts}&emoji=${emoji}`, {
           method: "DELETE",
         });
       } else {
-        await apiFetch("/api/slack/reactions", {
+        await fetch("/api/slack/reactions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -350,7 +349,7 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
   const handleSaveEdit = async (msg: SlackMessage) => {
     if (!editingText.trim()) return;
     try {
-      await apiFetch("/api/slack/messages", {
+      await fetch("/api/slack/messages", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -369,7 +368,7 @@ export const SlackChat: React.FC<SlackChatProps> = ({ currentUser, onOpenSetting
   const handleDeleteMessage = async (msg: SlackMessage) => {
     if (!window.confirm("¿Estás seguro de eliminar este mensaje en Slack?")) return;
     try {
-      await apiFetch(`/api/slack/messages?channelId=${msg.channelId}&ts=${msg.ts}`, {
+      await fetch(`/api/slack/messages?channelId=${msg.channelId}&ts=${msg.ts}`, {
         method: "DELETE",
       });
     } catch (err) {

@@ -20,11 +20,9 @@ import {
   RefreshCw,
   List,
   Slack,
-  Download,
-  Database
+  Download
 } from "lucide-react";
 import { AppConfig } from "../types";
-import { apiFetch } from "../lib/apiClient";
 
 interface ConfigPanelProps {
   config: AppConfig;
@@ -60,7 +58,7 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
   const [slackTestResult, setSlackTestResult] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   // Database Engine state variables
-  const [dbProvider, setDbProvider] = useState<"json" | "mysql" | "mariadb" | "postgres" | "sqlite">(config.dbProvider || "sqlite");
+  const [dbProvider, setDbProvider] = useState<"json" | "mysql" | "postgres" | "sqlite">(config.dbProvider || "json");
   const [dbHost, setDbHost] = useState(config.dbHost || "localhost");
   const [dbPort, setDbPort] = useState(config.dbPort || "3306");
   const [dbUser, setDbUser] = useState(config.dbUser || "root");
@@ -69,9 +67,6 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
 
   const [testingDb, setTestingDb] = useState(false);
   const [dbTestResult, setDbTestResult] = useState<{ type: "success" | "error"; message: string } | null>(null);
-  const [showMigrationModal, setShowMigrationModal] = useState(false);
-  const [migratingDb, setMigratingDb] = useState(false);
-  const [migrationResult, setMigrationResult] = useState<{ success: boolean; message: string } | null>(null);
   
   const [trelloToDoListId, setTrelloToDoListId] = useState(config.trelloToDoListId || "list-todo");
   const [trelloInProgressListId, setTrelloInProgressListId] = useState(config.trelloInProgressListId || "list-inprogress");
@@ -150,7 +145,7 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
         boardId: trelloBoardId || ""
       }).toString();
 
-      const response = await apiFetch(`/api/trello/lists?${queryParams}`);
+      const response = await fetch(`/api/trello/lists?${queryParams}`);
       const data = await response.json();
       if (response.ok && data.success) {
         setFetchedLists(data.lists);
@@ -251,6 +246,23 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Real Mode Indicator */}
+        <div className="bg-gray-950/60 p-4 rounded-xl border border-gray-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="space-y-1 max-w-xl">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-sm text-white flex items-center gap-1.5">
+                <Server className="w-4 h-4 text-indigo-400" /> Modo Operativo Real (Producción)
+              </span>
+              <span className="text-[10px] px-2 py-0.5 rounded font-mono font-medium bg-indigo-950 text-indigo-400 border border-indigo-900/50">
+                ACTIVO
+              </span>
+            </div>
+            <p className="text-xs text-gray-400 leading-relaxed">
+              El sistema se encuentra en producción operativa real. Todas las acciones se sincronizan directamente con tu Base de Datos MySQL de XAMPP, repositorios reales de GitHub y tableros de Trello.
+            </p>
+          </div>
+        </div>
+
         {/* Plataforma Git Activa */}
         <div className="bg-gray-950/40 p-4 rounded-xl border border-gray-800 space-y-3">
           <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider">Plataforma Git del Proyecto</label>
@@ -762,42 +774,35 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
             </p>
 
             {/* Provider Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               {[
                 {
-                  id: "sqlite",
-                  name: "SQLite Local",
-                  desc: "Sin servidor externo. Archivo en disco.",
-                  badge: "SQLite 3.x",
-                  color: "border-amber-500/40 text-amber-400 bg-amber-950/20",
+                  id: "json",
+                  name: "JSON Portable",
+                  desc: "Sin servidor. Almacenamiento rápido en archivo local.",
+                  badge: "Fácil & Portable",
+                  color: "border-indigo-500/40 text-indigo-400 bg-indigo-950/20",
                 },
                 {
                   id: "mysql",
-                  name: "MySQL",
-                  desc: "Driver nativo MySQL relacional.",
-                  badge: "v8.0/8.4+",
+                  name: "MySQL / MariaDB",
+                  desc: "Base de datos relacional robusta en red.",
+                  badge: "Recomendado",
                   color: "border-emerald-500/40 text-emerald-400 bg-emerald-950/20",
-                },
-                {
-                  id: "mariadb",
-                  name: "MariaDB",
-                  desc: "Driver MariaDB de alta eficiencia.",
-                  badge: "v10.x/11.x",
-                  color: "border-teal-500/40 text-teal-400 bg-teal-950/20",
                 },
                 {
                   id: "postgres",
                   name: "PostgreSQL",
-                  desc: "Enterprise relacional PG Driver.",
-                  badge: "v14/15/16+",
+                  desc: "Enterprise relacional con alta extensibilidad.",
+                  badge: "Corporativo",
                   color: "border-blue-500/40 text-blue-400 bg-blue-950/20",
                 },
                 {
-                  id: "json",
-                  name: "JSON Offline",
-                  desc: "Sandbox local en archivo JSON.",
-                  badge: "Offline",
-                  color: "border-indigo-500/40 text-indigo-400 bg-indigo-950/20",
+                  id: "sqlite",
+                  name: "SQLite Local",
+                  desc: "Base de datos relacional ligera sin servidor.",
+                  badge: "Sin Configuración",
+                  color: "border-amber-500/40 text-amber-400 bg-amber-950/20",
                 },
               ].map((prov) => {
                 const isSelected = dbProvider === prov.id;
@@ -807,8 +812,9 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
                     type="button"
                     onClick={() => {
                       setDbProvider(prov.id as any);
+                      // Set default ports
                       if (prov.id === "postgres") setDbPort("5432");
-                      if (prov.id === "mysql" || prov.id === "mariadb") setDbPort("3306");
+                      if (prov.id === "mysql") setDbPort("3306");
                       setDbTestResult(null);
                     }}
                     className={`flex flex-col text-left p-3 rounded-xl border transition duration-200 cursor-pointer ${
@@ -901,91 +907,49 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
 
             {/* Test Connection Actions */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={testingDb}
-                  onClick={async () => {
-                    setTestingDb(true);
-                    setDbTestResult(null);
-                    try {
-                      const response = await apiFetch("/api/database/test", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          provider: dbProvider,
-                          host: dbHost,
-                          port: dbPort,
-                          user: dbUser,
-                          password: dbPassword,
-                          database: dbName,
-                        }),
-                      });
-                      const resData = await response.json();
-                      if (response.ok && resData.success) {
-                        setDbTestResult({ type: "success", message: resData.message });
-                      } else {
-                        setDbTestResult({ type: "error", message: resData.message || "Error al intentar conectar." });
-                      }
-                    } catch (err: any) {
-                      setDbTestResult({ type: "error", message: `Error de red: ${err.message}` });
-                    } finally {
-                      setTestingDb(false);
+              <button
+                type="button"
+                disabled={testingDb}
+                onClick={async () => {
+                  setTestingDb(true);
+                  setDbTestResult(null);
+                  try {
+                    const response = await fetch("/api/database/test", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        dbProvider,
+                        dbHost,
+                        dbPort,
+                        dbUser,
+                        dbPassword,
+                        dbName,
+                      }),
+                    });
+                    const resData = await response.json();
+                    if (response.ok && resData.success) {
+                      setDbTestResult({ type: "success", message: resData.message });
+                    } else {
+                      setDbTestResult({ type: "error", message: resData.message || "Error desconocido al intentar conectar." });
                     }
-                  }}
-                  className="bg-cyan-600/10 hover:bg-cyan-600/20 text-cyan-400 hover:text-cyan-300 border border-cyan-900/50 hover:border-cyan-800 text-xs font-semibold py-1.5 px-4 rounded-lg flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  {testingDb ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Probando...
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5" /> Probar Conexión
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  disabled={migratingDb}
-                  onClick={async () => {
-                    setMigratingDb(true);
-                    setMigrationResult(null);
-                    try {
-                      const response = await apiFetch("/api/database/configure", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          provider: dbProvider,
-                          host: dbHost,
-                          port: dbPort,
-                          user: dbUser,
-                          password: dbPassword,
-                          database: dbName,
-                          forceMigrate: false
-                        }),
-                      });
-
-                      const resData = await response.json();
-                      if (response.status === 409 && resData.migrationRequired) {
-                        setShowMigrationModal(true);
-                      } else if (response.ok && resData.success) {
-                        setDbTestResult({ type: "success", message: resData.message });
-                      } else {
-                        setDbTestResult({ type: "error", message: resData.message || "Error al aplicar configuración." });
-                      }
-                    } catch (err: any) {
-                      setDbTestResult({ type: "error", message: `Error de red: ${err.message}` });
-                    } finally {
-                      setMigratingDb(false);
-                    }
-                  }}
-                  className="bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-800/60 text-xs font-semibold py-1.5 px-4 rounded-lg flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <Database className="w-3.5 h-3.5" /> Aplicar Configuración de Motor
-                </button>
-              </div>
+                  } catch (err: any) {
+                    setDbTestResult({ type: "error", message: `Error de red: ${err.message}` });
+                  } finally {
+                    setTestingDb(false);
+                  }
+                }}
+                className="bg-cyan-600/10 hover:bg-cyan-600/20 text-cyan-400 hover:text-cyan-300 border border-cyan-900/50 hover:border-cyan-800 text-xs font-semibold py-1.5 px-4 rounded-lg flex items-center gap-1.5 transition cursor-pointer"
+              >
+                {testingDb ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Probando...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5" /> Probar Conexión en Caliente
+                  </>
+                )}
+              </button>
 
               {dbTestResult && (
                 <div
@@ -1002,97 +966,6 @@ export default function ConfigPanel({ config, onSave }: ConfigPanelProps) {
             </div>
           </div>
         </div>
-
-        {/* Database Migration Modal */}
-        {showMigrationModal && (
-          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-gray-900 border border-amber-500/40 rounded-2xl p-6 max-w-lg w-full space-y-4 shadow-2xl">
-              <div className="flex items-center gap-3 border-b border-gray-800 pb-3">
-                <AlertTriangle className="w-6 h-6 text-amber-400 shrink-0" />
-                <div>
-                  <h3 className="text-base font-bold text-white">Confirmación de Migración de Base de Datos</h3>
-                  <p className="text-xs text-amber-400/90 font-mono">Cambio de Motor de Base de Datos Detectado</p>
-                </div>
-              </div>
-
-              <div className="text-xs text-gray-300 space-y-2 leading-relaxed">
-                <p>
-                  Atención: La base de datos activa actual contiene datos de usuarios, tareas, ramas e integraciones.
-                </p>
-                <div className="bg-gray-950/80 p-3 rounded-lg border border-gray-800 space-y-1 font-mono text-[11px]">
-                  <p className="text-gray-400">Origen Actual: <span className="text-cyan-400 uppercase font-bold">{config.dbProvider || "SQLite"}</span></p>
-                  <p className="text-gray-400">Destino Nuevo: <span className="text-emerald-400 uppercase font-bold">{dbProvider}</span> ({dbHost}:{dbPort}/{dbName})</p>
-                </div>
-                <p className="text-gray-400">
-                  El motor ejecutará una migración automática segura:
-                </p>
-                <ul className="list-disc list-inside text-gray-400 space-y-1 pl-1 text-[11px]">
-                  <li>Exportación de respaldo completo del estado actual</li>
-                  <li>Conexión y validación de esquema en el nuevo motor</li>
-                  <li>Transformación y carga de datos adaptada a los dialectos del nuevo motor</li>
-                  <li>Verificación de integridad sin pérdida de datos</li>
-                </ul>
-              </div>
-
-              {migrationResult && (
-                <div className={`p-3 rounded-lg text-xs font-mono border ${migrationResult.success ? "bg-emerald-950/60 text-emerald-300 border-emerald-800" : "bg-red-950/60 text-red-300 border-red-800"}`}>
-                  {migrationResult.message}
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  disabled={migratingDb}
-                  onClick={() => setShowMigrationModal(false)}
-                  className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-semibold rounded-lg transition"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={migratingDb}
-                  onClick={async () => {
-                    setMigratingDb(true);
-                    setMigrationResult(null);
-                    try {
-                      const response = await apiFetch("/api/database/configure", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          provider: dbProvider,
-                          host: dbHost,
-                          port: dbPort,
-                          user: dbUser,
-                          password: dbPassword,
-                          database: dbName,
-                          forceMigrate: true
-                        }),
-                      });
-
-                      const resData = await response.json();
-                      setMigrationResult(resData);
-                      if (resData.success) {
-                        setTimeout(() => {
-                          setShowMigrationModal(false);
-                          window.location.reload();
-                        }, 1500);
-                      }
-                    } catch (err: any) {
-                      setMigrationResult({ success: false, message: `Error de red: ${err.message}` });
-                    } finally {
-                      setMigratingDb(false);
-                    }
-                  }}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-black text-xs font-bold rounded-lg transition flex items-center gap-2"
-                >
-                  {migratingDb ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
-                  Confirmar y Ejecutar Migración
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Backup and Project Export Section */}
         <div className="bg-gray-950/30 p-5 rounded-xl border border-gray-800 space-y-4">

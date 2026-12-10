@@ -26,29 +26,10 @@ import ConfigPanel from "./components/ConfigPanel";
 import WorkerConfigPanel from "./components/WorkerConfigPanel";
 import Login from "./components/Login";
 import { RegistrationForm } from "./components/RegistrationForm";
-import { BootstrapWizard } from "./components/BootstrapWizard";
-import { DeveloperRegistration } from "./components/DeveloperRegistration";
-import { StartupScreen } from "./components/StartupScreen";
-import { apiFetch } from "./lib/apiClient";
 
 export default function App() {
   const [state, setState] = useState<ServerState | null>(null);
   const [loading, setLoading] = useState(true);
-  const [startupError, setStartupError] = useState<string | null>(null);
-  const [diagnostics, setDiagnostics] = useState<{
-    apiConnected: boolean;
-    storageEngine: string;
-    storageConnected: boolean;
-    hasLeader: boolean;
-    bootstrapCompleted: boolean;
-    errorMessage?: string;
-  }>({
-    apiConnected: false,
-    storageEngine: "local",
-    storageConnected: true,
-    hasLeader: true,
-    bootstrapCompleted: true
-  });
   
   // Session management: store role and logged-in worker ID
   const [session, setSession] = useState<{ role: "leader" | "worker"; workerId?: string } | null>(() => {
@@ -80,65 +61,18 @@ export default function App() {
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   const [isRegistering, setIsRegistering] = useState(false);
-  const [isDevRegistering, setIsDevRegistering] = useState(() => {
-    return window.location.pathname === "/register/developer" || window.location.search.includes("token=");
-  });
-
-  const [bootstrapStatus, setBootstrapStatus] = useState<{
-    state: string;
-    hasLeader: boolean;
-    bootstrapCompleted: boolean;
-  } | null>(null);
 
   // Fetch initial state from Express backend
   const fetchState = async () => {
     try {
-      // 1. Check API & Storage Health
-      const healthRes = await apiFetch("/api/health").catch(() => null);
-      if (healthRes && healthRes.ok) {
-        const healthData = await healthRes.json().catch(() => null);
-        if (healthData) {
-          setDiagnostics(prev => ({
-            ...prev,
-            apiConnected: true,
-            storageEngine: healthData.database?.engine || "sqlite",
-            storageConnected: healthData.storage?.status === "connected" || healthData.storage?.status === "ready",
-            hasLeader: healthData.bootstrap?.hasLeader ?? true,
-            bootstrapCompleted: healthData.bootstrap?.bootstrapCompleted ?? true,
-            errorMessage: undefined
-          }));
-        }
-      }
-
-      // 2. Check Bootstrap Status
-      const bsRes = await apiFetch("/api/bootstrap/status").catch(() => null);
-      if (bsRes && bsRes.ok) {
-        const bsData = await bsRes.json().catch(() => null);
-        if (bsData) {
-          setBootstrapStatus(bsData);
-          setDiagnostics(prev => ({
-            ...prev,
-            hasLeader: bsData.hasLeader,
-            bootstrapCompleted: bsData.bootstrapCompleted
-          }));
-        }
-      }
-
-      // 3. Fetch App State
-      const response = await apiFetch("/api/state");
+      const response = await fetch("/api/state");
       const contentType = response.headers.get("content-type");
       if (response.ok && contentType && contentType.includes("application/json")) {
         const data: ServerState = await response.json();
         setState(data);
-        setStartupError(null);
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error loading state from server:", error);
-      setStartupError(error?.message || "No se pudo establecer conexión con el backend.");
-      setDiagnostics(prev => ({
-        ...prev,
-        errorMessage: error?.message || "Error al conectar con la API"
-      }));
     } finally {
       setLoading(false);
     }
@@ -154,7 +88,7 @@ export default function App() {
   // Save Settings Config
   const handleSaveConfig = async (newConfig: Partial<AppConfig>): Promise<boolean> => {
     try {
-      const response = await apiFetch("/api/config", {
+      const response = await fetch("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newConfig)
@@ -172,7 +106,7 @@ export default function App() {
   // Assign Task and Create Branch
   const handleAssignTask = async (taskId: string, workerId: string): Promise<{ success: boolean; message: string }> => {
     try {
-      const response = await apiFetch("/api/task/assign", {
+      const response = await fetch("/api/task/assign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ taskId, workerId })
@@ -193,7 +127,7 @@ export default function App() {
   // Create GitHub Pull Request
   const handleCreatePR = async (taskId: string): Promise<{ success: boolean; message: string }> => {
     try {
-      const response = await apiFetch("/api/task/create-pr", {
+      const response = await fetch("/api/task/create-pr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ taskId })
@@ -214,7 +148,7 @@ export default function App() {
   // Synchronize Tasks from Trello board
   const handleRefreshTrello = async (): Promise<{ success: boolean; message: string }> => {
     try {
-      const response = await apiFetch("/api/trello/refresh", { method: "POST" });
+      const response = await fetch("/api/trello/refresh", { method: "POST" });
       const result = await response.json();
       if (response.ok) {
         await fetchState();
@@ -231,7 +165,7 @@ export default function App() {
   // Invite Contributor / Collaborator on GitHub/GitLab
   const handleInviteCollaborator = async (username: string, name: string, email?: string, provider: "github" | "gitlab" = "github"): Promise<{ success: boolean; message: string }> => {
     try {
-      const response = await apiFetch("/api/github/invite-collaborator", {
+      const response = await fetch("/api/github/invite-collaborator", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -258,7 +192,7 @@ export default function App() {
   // Create a new Task on Trello and Local State
   const handleCreateTask = async (title: string, description: string): Promise<{ success: boolean; message: string }> => {
     try {
-      const response = await apiFetch("/api/task/create", {
+      const response = await fetch("/api/task/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, description })
@@ -279,7 +213,7 @@ export default function App() {
   // Re-fetch state once worker pushes code
   const handleCommitSuccess = async (taskId: string) => {
     try {
-      await apiFetch("/api/task/complete", {
+      await fetch("/api/task/complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ taskId })
@@ -293,43 +227,11 @@ export default function App() {
 
   if (loading || !state) {
     return (
-      <StartupScreen
-        status={startupError ? "ERROR" : "STARTING"}
-        diagnostics={diagnostics}
-        onRetry={() => {
-          setLoading(true);
-          setStartupError(null);
-          fetchState();
-        }}
-        onContinueAnyway={() => {
-          setLoading(false);
-          setStartupError(null);
-        }}
-      />
-    );
-  }
-
-  // FIRST-RUN BOOTSTRAP: If application is uninitialized or has no Project Leader, show Bootstrap Wizard
-  if (bootstrapStatus && (!bootstrapStatus.hasLeader || !bootstrapStatus.bootstrapCompleted)) {
-    return (
-      <BootstrapWizard 
-        onBootstrapComplete={(token, email) => {
-          setSession({ role: "leader", email });
-          sessionStorage.setItem("autoflow_session", JSON.stringify({ role: "leader", email }));
-          sessionStorage.setItem("autoflow_token", token);
-          setActiveTab("leader");
-          fetchState();
-        }} 
-      />
-    );
-  }
-
-  // Developer Registration Screen
-  if (isDevRegistering) {
-    return (
-      <DeveloperRegistration 
-        onBackToLogin={() => setIsDevRegistering(false)} 
-      />
+      <div className="min-h-screen bg-[#0d1117] flex flex-col items-center justify-center font-sans">
+        <Loader2 className="w-8 h-8 text-emerald-500 animate-spin mb-4" />
+        <p className="text-sm text-gray-300 font-medium font-mono">Iniciando DevWorkspace Automator...</p>
+        <p className="text-xs text-gray-500 mt-1 font-mono">Conectando con el servidor Express en puerto 3000</p>
+      </div>
     );
   }
 

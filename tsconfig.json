@@ -21,18 +21,6 @@
       ]
     },
     "allowImportingTsExtensions": true,
-    "noEmit": true,
-    "types": ["vite/client", "node"]
-  },
-  "include": [
-    "src",
-    "server",
-    "vite.config.ts"
-  ],
-  "exclude": [
-    "node_modules",
-    "dist",
-    "dist-electron",
-    "electron"
-  ]
+    "noEmit": true
+  }
 }

@@ -32,7 +32,6 @@ import DeveloperProjectHub from "./DeveloperProjectHub";
 import { SlackChat } from "./SlackChat";
 import { getExtensionsForIde } from "../lib/ideUtils";
 import { showSuccessAlert, showErrorAlert, showWarningAlert } from "../lib/sweetalert";
-import { apiFetch } from "../lib/apiClient";
 
 interface WorkerDashboardProps {
   tasks: Task[];
@@ -136,7 +135,7 @@ export default function WorkerDashboard({
         githubUsername: tempGithubUsername
       };
 
-      const response = await apiFetch("/api/workers", {
+      const response = await fetch("/api/workers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updatedWorker)
@@ -204,7 +203,7 @@ export default function WorkerDashboard({
         slackUsername: formatted
       };
 
-      const response = await apiFetch("/api/workers", {
+      const response = await fetch("/api/workers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updatedWorker)
@@ -236,7 +235,7 @@ export default function WorkerDashboard({
 
       delete updatedWorker.slackUsername;
 
-      const response = await apiFetch("/api/workers", {
+      const response = await fetch("/api/workers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updatedWorker)
@@ -270,7 +269,7 @@ export default function WorkerDashboard({
 
     setChatSending(true);
     try {
-      const response = await apiFetch("/api/messages", {
+      const response = await fetch("/api/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -467,7 +466,7 @@ export default function WorkerDashboard({
                       setFavoriteIde(newIde);
                       setEditingIde(newIde);
                       // Instantly sync IDE selection to backend!
-                      apiFetch("/api/workers", {
+                      fetch("/api/workers", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ ...activeWorker, favoriteIde: newIde })

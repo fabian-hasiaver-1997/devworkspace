@@ -43,7 +43,6 @@ import {
   Layers
 } from "lucide-react";
 import { Task, WorkerProfile, BranchLog, AppConfig, ChatMessage } from "../types";
-import { apiFetch } from "../lib/apiClient";
 import { showSuccessAlert, showErrorAlert, showWarningAlert } from "../lib/sweetalert";
 import LeaderSummaryZone from "./LeaderSummaryZone";
 import LeaderAlertsZone from "./LeaderAlertsZone";
@@ -179,7 +178,7 @@ export default function LeaderDashboard({
 
     setChatSending(true);
     try {
-      const response = await apiFetch("/api/messages", {
+      const response = await fetch("/api/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -203,7 +202,7 @@ export default function LeaderDashboard({
 
   const handleApproveWorker = async (workerId: string, isApproved: boolean) => {
     try {
-      const res = await apiFetch("/api/workers/approve", {
+      const res = await fetch("/api/workers/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ workerId, isApproved })
@@ -324,7 +323,7 @@ export default function LeaderDashboard({
   const fetchOutboxEmails = async () => {
     setLoadingEmails(true);
     try {
-      const res = await apiFetch("/api/email-outbox");
+      const res = await fetch("/api/email-outbox");
       if (res.ok) {
         const data = await res.json();
         const loaded = data.emails || [];
@@ -381,7 +380,7 @@ export default function LeaderDashboard({
   const fetchLeaderAiAssist = async () => {
     setLoadingAiReport(true);
     try {
-      const response = await apiFetch("/api/ai/leader-assist", {
+      const response = await fetch("/api/ai/leader-assist", {
         method: "POST",
         headers: { "Content-Type": "application/json" }
       });
@@ -412,7 +411,7 @@ export default function LeaderDashboard({
     setLoadingRepos(true);
     setReposError(null);
     try {
-      const res = await apiFetch("/api/github/repos");
+      const res = await fetch("/api/github/repos");
       const data = await res.json();
       if (res.ok && data.success && Array.isArray(data.repos)) {
         setGithubRepos(data.repos);

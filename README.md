@@ -1,231 +1,152 @@
 # 💻 DevWorkspace Automator
 
-**DevWorkspace Automator** es una plataforma integral de gestión de desarrollo, automatización de flujos de trabajo e integración bidireccional diseñada para sincronizar tableros Kanban de **Trello**, repositorios de **GitHub / GitLab** y entornos virtuales de desarrollo en tiempo real.
+**DevWorkspace Automator** es una avanzada plataforma de automatización de flujos de trabajo e integración bidireccional diseñada para sincronizar tableros Kanban de **Trello**, repositorios de **GitHub/GitLab** y entornos virtuales de desarrollo.
 
-El sistema cuenta con una arquitectura desacoplada de dos capas que permite el despliegue inmediato con cero configuración externa inicial, garantizando que el **Project Leader** pueda iniciar la plataforma de forma autónoma y posteriormente configurar el motor de base de datos definitivo.
-
----
-
-## 🏛️ Arquitectura Desacoplada de Dos Capas
-
-La plataforma separa estrictamente la **Identidad y Autenticación** de la **Persistencia de Datos de la Aplicación**:
-
-```
- ┌────────────────────────────────────────────────────────┐
- │                   DEVWORKSPACE AUTOMATOR               │
- └───────────────────────────┬────────────────────────────┘
-                             │
-            ┌────────────────┴────────────────┐
-            ▼                                 ▼
- ┌──────────────────────┐          ┌──────────────────────┐
- │    IDENTITY LAYER    │          │   APPLICATION DATA   │
- │   (Identidad/Auth)   │          │   (Tareas, Ramas...) │
- ├──────────────────────┤          ├──────────────────────┤
- │ • SQLite Local       │          │ • SQLite Local       │
- │ • Backup JSON        │          │ • MySQL / MariaDB    │
- │ • BCrypt + JWT       │          │ • PostgreSQL         │
- │ • Brute-force Lock   │          │ • Dialect Migrations │
- └──────────────────────┘          └──────────────────────┘
-```
-
-### 1. Capa de Identidad (`Identity Layer`)
-* **Independencia Total**: Utiliza un motor SQLite local aislado con réplica de respaldo (`identity-sqlite.db` y `identity-users.json`).
-* **Disponibilidad Ininterrumpida**: Permite el inicio de sesión y la autenticación incluso si la base de datos externa de la aplicación pierde conectividad o no ha sido configurada.
-* **Seguridad Criptográfica**: Hashing de contraseñas mediante **BCrypt** (10 rondas de salt) y tokens **JWT** firmados.
-* **Protección contra Fuerza Bruta**: Bloqueo temporal automático de 15 minutos tras 5 intentos fallidos consecutivos por cuenta.
-* **Preservación en Migraciones**: Al cambiar el motor de la base de datos de aplicación, las cuentas, contraseñas e identificadores de usuario (`userId`) permanecen intactos.
-
-### 2. Capa de Datos de Aplicación (`Application Data Layer`)
-* **Compatibilidad Multi-Motor**: Adaptadores agnósticos para **SQLite**, **MySQL** y **PostgreSQL**.
-* **Migración en Caliente**: El Project Leader puede probar y conmutar de motor en cualquier momento desde el panel de control o el asistente.
-* **Gestión de Entidades**: Aloja tareas, branches virtuales, logs de auditoría, configuración de tableros Trello y mensajes de equipo.
+El sistema permite que los **Líderes de Proyecto** gestionen desarrolladores, supervisen flujos de trabajo y mapeen de manera dinámica las columnas de sus tableros; mientras que los **Desarrolladores** disponen de un completo entorno virtual con un **IDE/Editor interactivo** y una **Terminal/Consola de comandos Git** para trabajar directamente en las tareas asignadas y subir sus progresos en tiempo real.
 
 ---
 
-## 🔒 Control de Acceso y Roles (RBAC)
+## 🚀 Arquitectura de la Plataforma
 
-La plataforma aplica políticas de autorización basadas en roles:
+La aplicación se divide en dos grandes paneles adaptados a los roles operativos del equipo:
 
-| Rol | Permisos y Capacidades |
-| :--- | :--- |
-| **`PROJECT_LEADER`** | • Configuración y migración de bases de datos (`ApplicationStore`)<br>• Conexión de APIs (GitHub, GitLab, Trello, Slack)<br>• Aprobación y revocación de desarrolladores<br>• Mapeo dinámico de columnas de Trello<br>• Acceso a métricas globales y logs de auditoría |
-| **`DEVELOPER`** | • Acceso al IDE virtual y terminal Git integrada<br>• Lectura y actualización de tareas asignadas<br>• Creación de ramas virtuales y ejecución de `git push`<br>• Asistente de inteligencia artificial (Gemini) para asistencia de código |
+### 1. Panel del Líder de Proyecto (Leader Dashboard)
+El centro de control administrativo desde donde se orquesta el equipo y las integraciones:
+* **Mesa de Configuración y Credenciales:** Control unificado para las APIs de Trello, Tokens de GitHub o GitLab, conexión a base de datos y servidores de correo.
+* **Mapeador Dinámico de Columnas:** Consulta las listas directamente desde la API oficial de Trello y permite asignar qué columnas del tablero actuarán como **Por Hacer (To Do)**, **En Progreso (In Progress)** y **Realizado (Done)**.
+* **Gestor de Desarrolladores:** Panel interactivo para moderar las solicitudes de registro. Al aprobar un nuevo desarrollador, el sistema actualiza su estado en la base de datos y le envía un correo electrónico formal con un diseño HTML estilizado.
+* **Historial de Logs y Actividades:** Registro militar de auditoría en tiempo real de todos los commits, push, cambios de estado y acciones del equipo.
 
----
-
-## 🚀 Flujo de Arranque Inicial (Bootstrap)
-
-1. **Detección Automática**: Al iniciar el servidor por primera vez, el sistema detecta si existe un Project Leader.
-2. **Creación del Project Leader**: El primer usuario se registra sin necesidad de base de datos externa.
-3. **Mecanismo Bootstrap Lock**: Una vez creado el primer líder, el endpoint de bootstrap se sella criptográficamente para impedir suplantaciones o registros duplicados de líderes.
-4. **Configuración de Persistencia**: El Project Leader selecciona el motor de datos deseado (SQLite local, MySQL o PostgreSQL).
-5. **Listo para Operar**: El sistema queda 100% funcional y listo para recibir desarrolladores.
+### 2. Panel de Desarrollador (Worker Dashboard)
+El espacio operativo del programador donde se automatizan los flujos de código:
+* **Disponibilidad en Tiempo Real:** Selector rápido para indicar el estado del programador (Disponible, En Reunión o Fuera de Servicio).
+* **Workspace / IDE y Terminal Integrados:** Al seleccionar una tarea asignada en Trello, el desarrollador cuenta con un entorno virtualizado completo (sin requerir software adicional) para programar la solución.
+* **Preferencias del Entorno:** Sincronización personalizada de perfiles para IDEs populares como **VS Code**, **Cursor (AI Powered)** o **WebStorm**, vinculando cuentas, claves SSH, tokens de IA y perfiles de Git locales.
 
 ---
 
-## 🖥️ Módulos Principales
+## ⚙️ Actualizaciones Recientes y Resiliencia de la API
 
-### 1. Panel del Líder de Proyecto (Leader Zone)
-* **Gestión de Integraciones**: Credenciales para GitHub (Token, Owner, Repo), Trello (API Key, Token, Board ID, List IDs) y Slack.
-* **Mapeador de Tableros Trello**: Selección dinámica de columnas `To Do`, `In Progress` y `Done`.
-* **Aprobación de Desarrolladores**: Panel para revisar solicitudes de registro de programadores con envío de correos de confirmación.
-* **Auditoría en Tiempo Real**: Registro de eventos de seguridad, inicios de sesión, cambios de configuración y commits.
+Se han integrado mejoras críticas de robustez, tolerancia a fallos y optimización de visualización en la plataforma:
 
-### 2. Panel del Desarrollador (Developer Zone)
-* **IDE Virtual Integrado**: Editor de código con estructura de archivos, sintaxis destacada y visor de cambios.
-* **Terminal Git Interactiva**: Simulación completa de comandos:
-  ```bash
-  git status
-  git add .
-  git commit -m "Implementando funcionalidad"
-  git push origin feature/nueva-tarea
-  ```
-* **Automatización Git-Trello (AutoFlow)**: Al ejecutar un `git push` en la terminal, la tarjeta correspondiente en Trello se mueve automáticamente de columna.
-* **Asistente de IA (Gemini)**: Soporte interactivo para generación de código, depuración y refactorización.
+### 🛡️ Resiliencia Inteligente de la API de Gemini (Tolerancia a Cuotas y Errores 429)
+* **Fallback Automático de Modelo:** Ante respuestas de límite de cuota agotada (`RESOURCE_EXHAUSTED` o código HTTP 429), la capa de integración de la IA en `server.ts` realiza una migración transparente en caliente del modelo de `gemini-3.5-flash` a `gemini-3.1-flash-lite`, reintentando la petición de forma instantánea.
+* **Estrategia de Retroceso Exponencial (Exponential Backoff):** Si la API de Gemini experimenta alta demanda o indisponibilidad transitoria (errores HTTP 503), el middleware encola reintentos automáticos programados con tiempos de espera progresivos para no saturar el canal.
+* **Generación de Reportes Locales de Emergencia:** Si las peticiones de asistencia ejecutiva de IA fallan persistentemente, el backend intercepta el error elegantemente y genera un diagnóstico ejecutivo en base a las métricas reales y dinámicas del proyecto. Esto se presenta en la interfaz con un aviso amigable y profesional, garantizando que el usuario nunca vea pantallas en blanco o bloqueos.
 
-### 3. Centro de Comunicaciones
-* **Integración con Slack**: Notificaciones de actividad mediante webhooks o modo socket.
-* **Bandeja de Salida de Correo (Outbox Audit)**: Registro de notificaciones de bienvenida, aprobaciones y recuperación de contraseñas.
+### 🖥️ Interfaz Responsiva de Alta Fidelidad (Desktop-First Precision)
+* **Layout Adaptativo Fluido:** El panel administrativo (`LeaderDashboard.tsx`) ha sido actualizado a un sistema de rejilla flexible avanzado (`flex-col xl:flex-row gap-6 xl:gap-8`) que redistribuye los bloques laterales de alertas, asistentes de IA y paneles de Git de forma vertical en pantallas medianas/móviles y en bento-grids expansivas en resoluciones grandes (`xl`).
+* **Protección de Desbordamientos (Word-Wrap):** El visualizador de notificaciones (`LeaderNotificationsZone.tsx`) ahora emplea técnicas CSS de Tailwind con la propiedad `whitespace-normal` y un control estricto de anchos mínimos (`min-w-0`), garantizando que la descripción detallada de actividades largas nunca empuje las columnas ni genere cortes tipográficos indeseados.
+
+### 📊 Integración de Datos Nativos y Dinámicos
+* **Validación en Tiempo Real:** Toda la información reflejada en los gráficos de cobertura de dominios, métricas de rendimiento, estados de los desarrolladores y alertas activas es consultada de forma dinámica de los repositorios de datos del servidor y del tablero de Trello activo, erradicando datos estáticos o quemados ("hardcoded").
 
 ---
 
-## ⚙️ Requisitos del Sistema
+## 🛠️ El Espacio de Trabajo del Desarrollador (The Developer Sandbox)
 
-* **Node.js**: v18.0.0 o superior (compatible con v20+)
-* **NPM**: v9.0.0 o superior
-* **(Opcional)**: Servidor MySQL 8.0+ o PostgreSQL 14+ si se desea utilizar una base de datos externa en lugar de SQLite local.
+La funcionalidad estrella para el desarrollador es su entorno de trabajo interactivo que simula con alta fidelidad un ciclo completo de ingeniería de software local conectado a la nube:
 
----
+### 📁 Explorador de Archivos e IDE Virtual
+* **Estructura Virtual Completa:** Cada tarea asignada genera automáticamente un espacio de archivos inicializado con `README.md`, `src/index.js` y `package.json` personalizados según la información de la tarjeta de Trello.
+* **Edición de Código Interactiva:** Un editor de código interactivo con números de línea y resaltado de sintaxis donde el desarrollador puede escribir o modificar la lógica del código.
+* **Creación y Eliminación Dinámica:** Capacidad para añadir nuevos archivos al proyecto virtual (ej: `utils.js`, `database.ts`) y eliminar recursos obsoletos desde la interfaz del explorador.
+* **Asistente de Código Inteligente (AI Assistant):** Un panel lateral con tecnología de inteligencia artificial que asiste al desarrollador en la generación, depuración y explicación de código basado en prompts nativos de la aplicación.
 
-## 🛠️ Instalación y Puesta en Marcha
+### 💻 Consola / Terminal Git Sincronizada
+El panel incluye una terminal simulada interactiva que procesa de forma nativa una amplia variedad de comandos esenciales de desarrollo y Git:
+* **Comandos de Sistema y Ejecución:**
+  * `node <ruta>`: Ejecuta el código JavaScript modificado en el editor y muestra la salida real o los errores en consola.
+  * `npm run test` / `npm start`: Simula flujos de prueba y compilación del entorno virtual.
+  * `clear` / `cls`: Limpia la pantalla de la terminal.
+* **Comandos Git Soportados:**
+  * `git status`: Examina de forma visual qué archivos virtuales han sido modificados o añadidos.
+  * `git add <archivo>` / `git add .`: Prepara los archivos (staging zone) para el commit.
+  * `git commit -m "<mensaje>"`: Confirma los cambios locales guardando el historial de commits.
+  * `git log`: Muestra con precisión el historial de confirmaciones, fechas, autores y mensajes.
+  * `git branch`: Muestra la rama activa (inicializada automáticamente con el patrón `feature/trello-card-id`).
+  * `git push origin <rama>`: Sube los commits virtuales al repositorio remoto.
 
-### 1. Clonar el repositorio
-```bash
-git clone <URL_DEL_REPOSITORIO>
-cd devworkspace
-```
-
-### 2. Instalar dependencias
-```bash
-npm install
-```
-
-### 3. Configurar variables de entorno (Opcional)
-Crea un archivo `.env` basado en `.env.example` si deseas preconfigurar claves de API:
-```env
-PORT=3000
-GEMINI_API_KEY=tu_api_key_de_gemini
-JWT_SECRET=tu_clave_secreta_jwt
-```
-
-### 4. Iniciar en modo desarrollo
-```bash
-npm run dev
-```
-El servidor estará accesible en `http://localhost:3000`.
-
-### 5. Compilación y ejecución en producción
-```bash
-# Compilar frontend y bundle de servidor
-npm run build
-
-# Iniciar servidor optimizado
-npm start
-```
+### 🔄 Integración en Cascada (El Flujo de Push a Trello)
+Cuando el desarrollador ejecuta un `git push` exitoso desde la terminal simulada (o a través del botón de acceso directo del IDE):
+1. **Detección de Webhook:** La plataforma detecta la subida en la rama vinculada a la tarjeta.
+2. **Movimiento Automático:** El sistema realiza un llamado automático a la API de Trello para mover físicamente la tarjeta de Trello real a la columna de **Realizado (Done)** o **En Progreso**.
+3. **Auditoría e Historial:** Se guarda un log estructurado en el panel del Líder que documenta los cambios de archivos realizados por el desarrollador en el repositorio virtual.
 
 ---
 
-## 🧪 Pruebas Automatizadas
+## 📧 Servicio de Correos Nativos (Resolución Local y Modo Simulación)
 
-La plataforma incluye una suite completa de pruebas unitarias y de integración que valida los 10 escenarios de arquitectura:
+La aplicación implementa un robusto servicio de notificaciones por correo electrónico diseñado para funcionar sin dependencia obligatoria de servicios de terceros ni configuraciones complejas que requieran verificación en 2 pasos de cuentas personales (como Google/Gmail):
 
-```bash
-npm test
-```
+### 1. Modo Simulación / Consola Local (Por Defecto)
+Si no se configuran credenciales SMTP, el sistema activa automáticamente su **Modo Simulación Novedoso**:
+* **Logs Estructurados:** El servidor procesa el envío del correo y lo imprime de manera elegante en los logs de la consola del backend con formato HTML y texto plano.
+* **Buzón en Memoria (Buzón Virtual):** Los correos simulados quedan registrados en una lista interna del servidor. Los líderes de proyecto pueden visualizar los correos enviados en tiempo real directamente desde la interfaz web, lo que permite auditar el diseño y contenido de los correos de bienvenida de manera local.
 
-### Escenarios Verificados:
-1. **Instalación Limpia**: Funcionamiento autónomo de la capa de identidad con SQLite local.
-2. **Configuración de SQLite**: Creación y validación de tablas de aplicación en SQLite.
-3. **Adaptador MySQL**: Instanciación y compatibilidad del adaptador MySQL.
-4. **Adaptador PostgreSQL**: Instanciación y compatibilidad del adaptador PostgreSQL.
-5. **Aislamiento de Fallos**: El fallo o desconexión de la base de datos de aplicación no afecta la identidad ni el login.
-6. **Migración Sin Pérdida**: Preservación de `userId` y hashes de contraseña durante el cambio de base de datos.
-7. **Protección contra Fuerza Bruta**: Bloqueo tras 5 intentos fallidos consecutivos.
-8. **Control RBAC**: Restricción de acciones administrativas exclusivas del Project Leader.
-9. **Bootstrap Lock**: Rechazo estricto de intentos de crear un segundo líder inicial.
-10. **Monitoreo `/api/health`**: Diagnóstico detallado por capas de software.
+### 2. Modo SMTP Real (Opcional)
+Para habilitar envíos físicos de correo electrónico reales a direcciones de destinatarios (Outlook, servidores corporativos o cuentas SMTP personalizadas), configura las siguientes variables de entorno en el panel o archivo `.env.example`:
+
+* `SMTP_HOST`: Dirección del servidor (ej: `smtp.mail.me.com` o `mail.corporativo.com`)
+* `SMTP_PORT`: Puerto de conexión (`587` para STARTTLS o `465` para SSL)
+* `SMTP_USER`: Nombre de usuario o cuenta de correo emisora
+* `SMTP_PASSWORD`: Contraseña correspondiente (si usas cuentas corporativas o privadas sin autenticación moderna estricta)
+* `SMTP_FROM`: Nombre para mostrar y dirección de salida
 
 ---
 
-## 📡 API REST - Endpoints Principales
+## 🛠️ Guía Paso a Paso para Obtener tus Credenciales
 
-### Diagnóstico e Inicialización
-* `GET /api/health` — Estado de salud por capas (Identidad, Base de Datos de Aplicación, Bootstrap).
-* `GET /api/bootstrap/status` — Estado del proceso de configuración inicial.
-* `POST /api/bootstrap/create-leader` — Registro del Project Leader inicial.
-* `POST /api/bootstrap/configure-storage` — Configuración del motor de datos de la aplicación.
-
-### Autenticación e Identidad
-* `POST /api/auth/login` — Inicio de sesión unificado con verificación de políticas.
-* `POST /api/auth/forgot-password` — Solicitud de código de recuperación.
-* `POST /api/auth/reset-password` — Restablecimiento de contraseña con token verificado.
-* `POST /api/register/developer` — Registro de desarrolladores con solicitud de aprobación.
-
-### Configuración y Estado
-* `GET /api/state` — Estado global de la aplicación, tareas, repositorios y miembros.
-* `POST /api/config` — Actualización de credenciales de GitHub, Trello y líderes.
-* `POST /api/config/db` — Configuración y prueba de conexión de la base de datos de aplicación.
-* `POST /api/config/db/migrate` — Ejecución de migración de datos entre motores.
+### 1. 🐙 Token de Acceso en GitHub (GitHub PAT)
+1. Inicia sesión en tu cuenta de [GitHub](https://github.com).
+2. Haz clic en tu foto de perfil superior derecha ➡️ **Settings** (Configuración).
+3. En la barra lateral izquierda, baja y haz clic en **Developer Settings** (Ajustes de Desarrollador).
+4. Selecciona **Personal access tokens** ➡️ **Tokens (classic)**.
+5. Haz clic en el botón **Generate new token** y selecciona **Generate new token (classic)**.
+6. Dale un nombre en *Note* (ej: `DevWorkspace`).
+7. Selecciona las casillas de permisos necesarias:
+   * **`repo`** (Acceso completo para crear ramas, modificar código y leer repositorios).
+8. Haz clic en **Generate token** en la parte inferior.
+9. Copia el token que inicia por `ghp_` y pégalo en el panel de Ajustes de la aplicación.
 
 ---
 
-## 📁 Estructura del Proyecto
-
-```
-├── server.ts                             # Servidor Express principal y enrutador de APIs
-├── server/
-│   ├── identity/                         # CAPA DE IDENTIDAD INDEPENDIENTE
-│   │   ├── types.ts                      # Tipos, roles y normalización de usuarios
-│   │   ├── IdentityStore.ts              # Interfaz abstracta del almacén de identidad
-│   │   ├── LocalIdentityStore.ts         # Implementación SQLite local + respaldo JSON
-│   │   ├── IdentityService.ts            # Servicio de gestión de usuarios
-│   │   ├── AuthenticationService.ts      # BCrypt, JWT y protección contra fuerza bruta
-│   │   └── AuthorizationService.ts       # Reglas y políticas de acceso RBAC
-│   ├── application/                      # CAPA DE DATOS DE LA APLICACIÓN
-│   │   └── ApplicationStore.ts           # Almacén de entidades y conector de adaptadores
-│   ├── database/
-│   │   ├── DatabaseAdapter.ts            # Interfaz genérica de adaptadores de BD
-│   │   ├── DatabaseManager.ts            # Gestor de conexiones y pool de motores
-│   │   ├── drivers/                      # Adaptadores (SQLite, MySQL, Postgres)
-│   │   ├── migrations/                   # Motor de migraciones agnóstico
-│   │   └── repositories/                 # Repositorios (Tasks, Workers, Config, Audit...)
-│   ├── middleware/
-│   │   └── authMiddleware.ts             # Validación de JWT y verificación de roles
-│   ├── services/
-│   │   ├── bootstrapService.ts           # Orquestador del arranque inicial
-│   │   ├── developerRegistrationService.ts # Gestión y aprobación de desarrolladores
-│   │   ├── emailService.ts               # Notificaciones y bandeja de salida
-│   │   └── securityService.ts            # Registro de auditoría y saneamiento
-│   └── tests/
-│       └── runTests.ts                   # Suite de pruebas automatizadas (10 escenarios)
-├── src/                                  # FRONTEND (React 18 + Vite + Tailwind CSS)
-│   ├── App.tsx                           # Componente raíz y orquestador de vistas
-│   ├── components/
-│   │   ├── StartupScreen.tsx             # Pantalla de diagnóstico y arranque
-│   │   ├── BootstrapWizard.tsx           # Asistente de configuración paso a paso
-│   │   ├── Login.tsx                     # Formulario de inicio de sesión y recuperación
-│   │   ├── LeaderDashboard.tsx           # Panel integral de administración del líder
-│   │   ├── WorkerDashboard.tsx           # Entorno de trabajo para desarrolladores
-│   │   ├── WorkspaceSim.tsx              # IDE virtual y terminal Git interactiva
-│   │   └── SlackChat.tsx                 # Centro de mensajería y sincronización
-│   ├── lib/
-│   │   └── apiClient.ts                  # Cliente HTTP con manejo de tokens JWT
-│   └── types.ts                          # Definiciones de tipos del cliente
-└── package.json                          # Scripts y dependencias del proyecto
-```
+### 🦊 Token de Acceso en GitLab
+1. Inicia sesión en tu cuenta de [GitLab](https://gitlab.com).
+2. Haz clic en tu avatar superior izquierdo ➡️ **Preferences** ➡️ **Access Tokens** (Tokens de Acceso).
+3. Haz clic en **Add new token** (Añadir nuevo token).
+4. Ponle un nombre descriptivo (ej: `DevWorkspace`).
+5. Marca los alcances (scopes):
+   * **`api`** (Permite integraciones completas con repositorios)
+   * **`write_repository`** (Permite subir ramas y hacer push de archivos)
+6. Haz clic en **Create personal access token**.
+7. Copia el token que inicia por `glpat-` y guárdalo en los Ajustes de GitLab en el panel.
 
 ---
 
-## 📄 Licencia
+### 📋 Credenciales de Trello (Key y Token)
+1. Inicia sesión en tu cuenta de [Trello](https://trello.com).
+2. Ve a la consola oficial para desarrolladores: [trello.com/app-key](https://trello.com/app-key).
+3. Copia el código alfanumérico que aparece en **Personal Key** (esta es tu **API Key**).
+4. En ese mismo sitio, verás un enlace llamado **"Token"** en la descripción. Haz clic en él.
+5. Se abrirá una ventana de autorización externa de Trello. Desplázate hacia abajo y haz clic en **Allow** (Permitir).
+6. Copia el código largo generado en la pantalla (este es tu **Token de Acceso**).
+7. Para conseguir el **Board ID**, abre tu tablero de Trello en el navegador y copia el ID corto de la URL (ej: de `trello.com/b/XyZaB1c2/tablero-desarrollo` el ID es **`XyZaB1c2`**).
 
-Este proyecto está distribuido bajo la licencia MIT. Consulta el archivo `LICENSE` para más detalles.
+---
+
+## 📖 Flujo de Operación de Extremo a Extremo (E2E)
+
+Sigue estos simples pasos para probar todo el potencial de la aplicación:
+
+1. **Registro:** El programador entra a la pestaña **Registro** y envía sus datos (Nombre, Especialidad, correo, usuario de Git y contraseña).
+2. **Notificación:** El sistema simula en consola el correo enviado confirmando la creación de su cuenta en estado pendiente.
+3. **Mapeo de Trello:** El líder inicia sesión, va a Ajustes, ingresa su API Key y Token de Trello, introduce su Board ID de Trello y pulsa **Consultar Listas**. Asigna interactivamente qué columna de Trello corresponde a "Por Hacer", "En Pregreso" y "Realizado".
+4. **Aprobación:** El líder aprueba la solicitud de ingreso del programador en la pestaña de desarrolladores. Al hacerlo, se dispara en consola el correo oficial de activación de cuenta.
+5. **Simulación de Rama y Código:** El programador inicia sesión con su cuenta aprobada, cambia su estado a "Disponible" y selecciona una tarea de Trello que tenga asignada.
+6. **Programación y Push:** Abre el **IDE Virtual**, modifica los archivos que desee, corre el código con la consola simulada usando `node src/index.js`, prepara los cambios y hace un `git push` desde la terminal.
+7. **Sincronización:** ¡Listo! Automáticamente, la tarjeta física de Trello se moverá de la lista original a la lista final de tareas finalizadas gracias al flujo integrado de la plataforma.
+
+---
+
+¡Optimiza tu ciclo de desarrollo y haz de tu flujo Git & Trello una experiencia completamente automatizada! 🚀

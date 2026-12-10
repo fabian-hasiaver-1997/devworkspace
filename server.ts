@@ -109,266 +109,20 @@ async function generateContentWithRetry(params: {
 }
 
 import { config } from "./server/config";
-import { DatabaseManager } from "./server/database/DatabaseManager";
-import { userRepository, configRepository, auditRepository, taskRepository, workerRepository, messageRepository, branchRepository } from "./server/database/repositories";
+import { InMemoryUserRepository } from "./server/repositories/UserRepository";
 import { hashPassword, comparePassword, generateToken } from "./server/services/authService";
-import { identityService } from "./server/identity/IdentityService";
-import { authenticationService } from "./server/identity/AuthenticationService";
-import { authorizationService } from "./server/identity/AuthorizationService";
-import { applicationStore } from "./server/application/ApplicationStore";
-import { initDb, isDbConnected, testDbConnection } from "./server/db";
+import { initDb, syncStateToMysql, isDbConnected, loadStateFromMysql, getPool, testDbConnection } from "./server/db";
 import { sendApprovalEmail, sendProjectLeaderRegistrationEmail, sendDeveloperRegistrationEmail, sendPasswordRecoveryEmail, auditEmails } from "./server/services/emailService";
 import { recordAuditLog, getAuditLogs, SAAS_PLANS, sanitizeInput, encryptSecret, decryptSecret } from "./server/services/securityService";
-import { authenticateToken, requireRole, requireApproved } from "./server/middleware/authMiddleware";
-import { securityHeaders, rateLimiter, preventPathTraversal, validateTerminalCommand } from "./server/middleware/securityMiddleware";
-import { getSanitizedState, getSanitizedConfig } from "./server/dtos/stateDto";
-import { bootstrapService } from "./server/services/bootstrapService";
-import { developerRegistrationService } from "./server/services/developerRegistrationService";
 
+const userRepository = new InMemoryUserRepository();
 const passwordResetTokens = new Map<string, { token: string; expiresAt: Date }>();
 
 const app = express();
-const PORT = 3000;
+const PORT = config.port;
 const DB_FILE = path.join(process.cwd(), "server-db.json");
 
-app.use(securityHeaders);
-app.use(rateLimiter());
-app.use(express.json({ limit: "25mb" }));
-
-// Dynamic & Configurable CORS for Web & Desktop Clients
-app.use((req, res, next) => {
-  const origin = req.headers.origin;
-  const configuredOrigin = process.env.ALLOWED_ORIGIN || "*";
-
-  if (configuredOrigin === "*" || !origin) {
-    res.setHeader("Access-Control-Allow-Origin", origin || "*");
-  } else {
-    const allowedOrigins = configuredOrigin.split(",").map(o => o.trim().toLowerCase());
-    if (allowedOrigins.includes(origin.toLowerCase()) || allowedOrigins.includes("*")) {
-      res.setHeader("Access-Control-Allow-Origin", origin);
-      res.setHeader("Access-Control-Allow-Credentials", "true");
-    } else {
-      res.setHeader("Access-Control-Allow-Origin", origin); // Allow during active development/preview
-    }
-  }
-
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-auth-token, x-worker-id, Accept, Origin");
-  if (req.method === "OPTIONS") {
-    return res.sendStatus(200);
-  }
-  next();
-});
-
-// Health check endpoint distinguishing Identity Layer & Application Database
-app.get("/api/health", async (req, res) => {
-  try {
-    const hasLeader = await identityService.hasProjectLeader();
-    const leaderCount = await identityService.countProjectLeaders();
-    const appStoreStatus = await applicationStore.getStatus();
-    const bsStatus = await bootstrapService.getStatus();
-
-    const identityStatus = {
-      status: "ready",
-      store: "local_sqlite",
-      leadersCount: leaderCount
-    };
-
-    const overallStatus = appStoreStatus.connected ? "ready" : "degraded";
-
-    res.json({
-      status: overallStatus,
-      version: "0.01.31",
-      identity: identityStatus,
-      applicationDatabase: {
-        status: appStoreStatus.status,
-        configured: appStoreStatus.configured,
-        connected: appStoreStatus.connected,
-        provider: appStoreStatus.provider,
-        version: appStoreStatus.version
-      },
-      bootstrap: {
-        hasLeader,
-        bootstrapCompleted: bsStatus.bootstrapCompleted
-      },
-      storage: {
-        status: appStoreStatus.connected ? "ready" : (appStoreStatus.configured ? "unavailable" : "not_configured"),
-        engine: appStoreStatus.provider
-      }
-    });
-  } catch (err: any) {
-    res.status(200).json({
-      status: "degraded",
-      identity: { status: "ready", store: "local_sqlite", leadersCount: 0 },
-      applicationDatabase: { status: "unavailable", configured: false, connected: false, provider: "sqlite" },
-      error: err.message
-    });
-  }
-});
-
-// API Routes: Bootstrap & First Run
-app.get("/api/bootstrap/status", async (req, res) => {
-  try {
-    const status = await bootstrapService.getStatus();
-    const regSettings = developerRegistrationService.getSettings();
-    res.json({
-      ...status,
-      developerRegistrationEnabled: regSettings.enabled,
-      developerRegistrationMode: regSettings.mode
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.post("/api/bootstrap/create-leader", async (req, res) => {
-  try {
-    const { fullName, email, password, confirmPassword } = req.body;
-    const result = await bootstrapService.createInitialLeader({
-      fullName,
-      email,
-      password,
-      confirmPassword
-    });
-    res.json(result);
-  } catch (error: any) {
-    const isDenied = error.message.includes("BOOTSTRAP_LOCKED") || error.message.includes("bloqueado");
-    res.status(isDenied ? 403 : 400).json({ error: error.message });
-  }
-});
-
-app.post("/api/bootstrap/configure-storage", authenticateToken, requireRole(["project_leader", "leader"]), async (req: any, res) => {
-  try {
-    const { provider, host, port, user, password, database, filePath } = req.body;
-    const result = await bootstrapService.configureStorage(provider, {
-      host, port, user, password, database, filePath
-    });
-    
-    // Update local state config
-    const state = loadState();
-    state.config.dbProvider = provider;
-    state.config.dbHost = host;
-    state.config.dbPort = port;
-    state.config.dbUser = user;
-    state.config.dbPassword = password;
-    state.config.dbName = database;
-    saveState(state);
-
-    res.json(result);
-  } catch (error: any) {
-    res.status(400).json({ error: error.message });
-  }
-});
-
-// API Routes: Developer Registration & Invitations
-app.get("/api/developer-registration/settings", (req, res) => {
-  res.json(developerRegistrationService.getSettings());
-});
-
-app.post("/api/developer-registration/settings", authenticateToken, requireRole(["project_leader", "leader"]), (req: any, res) => {
-  try {
-    const { enabled, mode } = req.body;
-    const settings = developerRegistrationService.updateSettings(enabled, mode, req.user.userId);
-    res.json({ success: true, settings });
-  } catch (error: any) {
-    res.status(400).json({ error: error.message });
-  }
-});
-
-app.post("/api/auth/register-developer", async (req, res) => {
-  try {
-    const { fullName, email, password, confirmPassword, invitationToken, specialty } = req.body;
-    const result = await developerRegistrationService.registerDeveloper({
-      fullName,
-      email,
-      password,
-      confirmPassword,
-      invitationToken,
-      specialty
-    });
-
-    if (result.isApproved && result.user) {
-      const state = loadState();
-      const exists = state.workers.some(w => w.email.toLowerCase() === email.toLowerCase());
-      if (!exists) {
-        state.workers.push({
-          id: result.user.id,
-          name: fullName,
-          provider: "github",
-          githubUsername: email.split("@")[0] + "-dev",
-          email: email.toLowerCase().trim(),
-          avatarUrl: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80`,
-          isApproved: true,
-          specialty: specialty || "Fullstack",
-          status: "available"
-        });
-        saveState(state);
-      }
-    }
-
-    res.json(result);
-  } catch (error: any) {
-    const isForbidden = error.message.includes("deshabilitado") || error.message.includes("requiere un enlace");
-    res.status(isForbidden ? 403 : 400).json({ error: error.message });
-  }
-});
-
-app.post("/api/invitations/create", authenticateToken, requireRole(["project_leader", "leader"]), (req: any, res) => {
-  try {
-    const { email } = req.body;
-    const result = developerRegistrationService.createInvitation(email, req.user.userId);
-    res.json({ success: true, ...result });
-  } catch (error: any) {
-    res.status(400).json({ error: error.message });
-  }
-});
-
-app.get("/api/invitations/verify", (req, res) => {
-  const token = req.query.token as string;
-  const result = developerRegistrationService.verifyInvitationToken(token);
-  res.json(result);
-});
-
-app.get("/api/developers/pending", authenticateToken, requireRole(["project_leader", "leader"]), async (req, res) => {
-  const pending = await developerRegistrationService.getPendingDevelopers();
-  res.json(pending);
-});
-
-app.post("/api/developers/approve", authenticateToken, requireRole(["project_leader", "leader"]), async (req: any, res) => {
-  try {
-    const { userId, approved } = req.body;
-    const result = await developerRegistrationService.approveDeveloper(userId, approved, req.user.userId);
-    
-    // Update state worker approval status
-    if (approved) {
-      const dbUser = await userRepository.findById(userId);
-      if (dbUser) {
-        const state = loadState();
-        const workerIndex = state.workers.findIndex(w => w.id === userId || w.email.toLowerCase() === dbUser.email.toLowerCase());
-        if (workerIndex !== -1) {
-          state.workers[workerIndex].isApproved = true;
-        } else {
-          state.workers.push({
-            id: dbUser.id,
-            name: dbUser.fullName,
-            provider: "github",
-            githubUsername: dbUser.email.split("@")[0] + "-dev",
-            email: dbUser.email,
-            avatarUrl: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80`,
-            isApproved: true,
-            specialty: dbUser.specialty || "Fullstack",
-            status: "available"
-          });
-        }
-        saveState(state);
-      }
-    }
-
-    res.json(result);
-  } catch (error: any) {
-    res.status(400).json({ error: error.message });
-  }
-});
+app.use(express.json());
 
 // API Routes: Auth
 app.post("/api/auth/register", async (req, res) => {
@@ -444,47 +198,44 @@ app.post("/api/auth/register", async (req, res) => {
 app.post("/api/auth/login", async (req, res) => {
   try {
     const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ error: "Correo electrónico y contraseña requeridos." });
-    }
-
-    const authResult = await authenticationService.authenticate(email, password);
-    if (!authResult.success || !authResult.user || !authResult.token) {
+    const user = await userRepository.findByEmail(email.toLowerCase().trim());
+    if (!user || !(await comparePassword(password, user.passwordHash))) {
       recordAuditLog({
         userId: email || "unknown",
         userRole: "system",
         action: "USER_LOGIN",
         resource: "auth/login",
         status: "DENIED",
-        details: { reason: authResult.error || "Invalid credentials" }
+        details: { reason: "Invalid credentials" }
       });
-      return res.status(401).json({ error: authResult.error || "Credenciales inválidas" });
+      return res.status(401).json({ error: "Credenciales inválidas" });
+    }
+    
+    // Check if approved for developers
+    if (user.role === "developer" && !user.isApproved) {
+      recordAuditLog({
+        userId: user.id,
+        userRole: "worker",
+        action: "USER_LOGIN",
+        resource: "auth/login",
+        status: "DENIED",
+        details: { reason: "Pending authorization" }
+      });
+      return res.status(403).json({ error: "Tu cuenta está pendiente de autorización por el Project Leader." });
     }
 
-    const user = authResult.user;
-    const isLeader = user.role === "PROJECT_LEADER";
+    const token = generateToken(user.id);
+    await userRepository.updateLastLogin(user.email);
 
     recordAuditLog({
       userId: user.id,
-      userRole: isLeader ? "leader" : "worker",
+      userRole: (user.role as string) === "project_leader" || (user.role as string) === "leader" ? "leader" : "worker",
       action: "USER_LOGIN",
       resource: "auth/login",
       status: "SUCCESS"
     });
 
-    res.json({
-      success: true,
-      token: authResult.token,
-      user: {
-        id: user.id,
-        fullName: user.name,
-        email: user.email,
-        role: isLeader ? "project_leader" : "developer",
-        status: user.status,
-        specialty: user.specialty,
-        avatarUrl: user.avatarUrl
-      }
-    });
+    res.json({ success: true, token, user: { id: user.id, fullName: user.fullName, role: user.role } });
   } catch (error: any) {
     console.error("[Auth API] Error in login route:", error);
     res.status(500).json({ error: error.message || "Error interno del servidor durante el inicio de sesión." });
@@ -668,11 +419,10 @@ function saveState(state: ServerState) {
   globalState = state;
   try {
     fs.writeFileSync(DB_FILE, JSON.stringify(state, null, 2), "utf-8");
-    if (DatabaseManager.getInstance().isConnected()) {
-      configRepository.saveConfig(state.config).catch((err) => {
-        console.error("[DatabaseManager] Failed to sync config to database:", err);
-      });
-    }
+    // Asynchronously synchronize with MySQL if connected
+    syncStateToMysql(state).catch((err) => {
+      console.error("[DB] Failed to sync state to MySQL:", err);
+    });
   } catch (e) {
     console.error("Error writing db file", e);
   }
@@ -873,112 +623,8 @@ app.get("/api/download-backup", async (req, res) => {
   }
 });
 
-// Health Check Endpoint
-app.get("/api/health", async (req, res) => {
-  const dbHealth = await DatabaseManager.getInstance().getHealthStatus();
-  const bsStatus = await bootstrapService.getStatus();
-  
-  const overallStatus = (!dbHealth.engine || dbHealth.engine === "sqlite" || dbHealth.connected) 
-    ? (bsStatus.bootstrapCompleted ? "READY" : "FIRST_RUN") 
-    : "DEGRADED";
-
-  res.json({
-    success: true,
-    status: overallStatus,
-    version: "v0.01.31",
-    environment: process.env.NODE_ENV || "development",
-    api: true,
-    timestamp: new Date().toISOString(),
-    bootstrap: {
-      initialized: bsStatus.bootstrapCompleted,
-      state: bsStatus.state,
-      hasLeader: bsStatus.hasLeader,
-      bootstrapCompleted: bsStatus.bootstrapCompleted,
-      activeStorage: bsStatus.activeStorage
-    },
-    storage: {
-      provider: dbHealth.engine ? dbHealth.engine.toLowerCase() : "local",
-      status: dbHealth.connected ? "connected" : "ready",
-      migration: dbHealth.migrationStatus || "up-to-date"
-    },
-    database: {
-      connected: dbHealth.connected,
-      engine: dbHealth.engine ? dbHealth.engine.toUpperCase() : "SQLITE",
-      version: dbHealth.version,
-      migration: dbHealth.migrationStatus,
-      databaseName: dbHealth.databaseName || "server-sqlite.db"
-    }
-  });
-});
-
-// Test Database Connection Endpoint
-app.post("/api/database/test", authenticateToken, requireRole(["project_leader", "leader"]), async (req: any, res) => {
-  const { provider, host, port, user, password, database, filePath } = req.body;
-  const result = await DatabaseManager.getInstance().testConnection(provider, {
-    host, port, user, password, database, filePath
-  });
-  res.json(result);
-});
-
-// Configure / Migrate Database Endpoint
-app.post("/api/database/configure", authenticateToken, requireRole(["project_leader", "leader"]), async (req: any, res) => {
-  const { provider, host, port, user, password, database, filePath, forceMigrate } = req.body;
-  const dbMgr = DatabaseManager.getInstance();
-  const hasData = await dbMgr.hasExistingData();
-
-  const newInfo = { host, port, user, password, database, filePath };
-
-  if (hasData && !forceMigrate) {
-    return res.status(409).json({
-      migrationRequired: true,
-      message: "La base de datos actual contiene datos. Se requiere confirmar un flujo explícito de migración."
-    });
-  }
-
-  if (hasData && forceMigrate) {
-    const result = await dbMgr.switchEngineWithMigration(provider, newInfo);
-    if (result.success) {
-      const state = loadState();
-      state.config.dbProvider = provider;
-      state.config.dbHost = host;
-      state.config.dbPort = port;
-      state.config.dbUser = user;
-      state.config.dbPassword = password;
-      state.config.dbName = database;
-      saveState(state);
-      await configRepository.saveConfig(state.config);
-    }
-    return res.json(result);
-  }
-
-  // Initial setup or empty database
-  await dbMgr.init({
-    dbProvider: provider,
-    dbHost: host,
-    dbPort: port,
-    dbUser: user,
-    dbPassword: password,
-    dbName: database
-  } as any);
-
-  const state = loadState();
-  state.config.dbProvider = provider;
-  state.config.dbHost = host;
-  state.config.dbPort = port;
-  state.config.dbUser = user;
-  state.config.dbPassword = password;
-  state.config.dbName = database;
-  saveState(state);
-  await configRepository.saveConfig(state.config);
-
-  res.json({
-    success: true,
-    message: `Base de datos configurada e inicializada correctamente en ${provider.toUpperCase()}.`
-  });
-});
-
 // 1. Get entire state (config, workers, tasks, logs)
-app.get("/api/state", authenticateToken, async (req: any, res) => {
+app.get("/api/state", async (req, res) => {
   const state = loadState();
   const token = state.config.slackBotToken || process.env.SLACK_BOT_TOKEN;
   if (token) {
@@ -988,22 +634,20 @@ app.get("/api/state", authenticateToken, async (req: any, res) => {
       console.error("Error syncing Slack messages:", err);
     }
   }
-  const sanitized = getSanitizedState(state, req.user);
-  res.json(sanitized);
+  res.json(state);
 });
 
-// 2. Update Configuration (Leader only)
-app.post("/api/config", authenticateToken, requireRole(["project_leader", "leader"]), (req: any, res) => {
+// 2. Update Configuration
+app.post("/api/config", (req, res) => {
   const state = loadState();
   const newConfig: AppConfig = req.body;
   state.config = { ...state.config, ...newConfig };
   saveState(state);
-  const sanitizedConfig = getSanitizedConfig(state.config, req.user);
-  res.json({ success: true, config: sanitizedConfig });
+  res.json({ success: true, config: state.config });
 });
 
 // 2b. Run Terminal Command on Integrated Developer Workspace
-app.post("/api/terminal/run", authenticateToken, preventPathTraversal, validateTerminalCommand, async (req: any, res) => {
+app.post("/api/terminal/run", async (req, res) => {
   const { taskId, command, files } = req.body;
   if (!taskId) {
     return res.status(400).json({ error: "taskId es obligatorio" });
@@ -1303,18 +947,10 @@ app.post("/api/messages", async (req, res) => {
   res.json({ success: true, message: newMessage, messages: state.messages });
 });
 
-// 3. Add or Update Worker Profile (Authenticated; users update own profile or Leader updates any)
-app.post("/api/workers", authenticateToken, (req: any, res) => {
+// 3. Add or Update Worker Profile
+app.post("/api/workers", (req, res) => {
   const state = loadState();
   const worker: WorkerProfile = req.body;
-
-  // Resource-level check: regular developer can only update their own profile
-  if (req.user.role === "developer" || req.user.role === "worker") {
-    if (worker.id !== req.user.id) {
-      return res.status(403).json({ error: "No tienes permiso para modificar el perfil de otro desarrollador." });
-    }
-  }
-
   const index = state.workers.findIndex(w => w.id === worker.id);
   if (index >= 0) {
     state.workers[index] = worker;
@@ -1325,8 +961,8 @@ app.post("/api/workers", authenticateToken, (req: any, res) => {
   res.json({ success: true, workers: state.workers });
 });
 
-// 3.5. Approve or Reject Worker Profile (Project Leader only)
-app.post("/api/workers/approve", authenticateToken, requireRole(["project_leader", "leader"]), async (req: any, res) => {
+// 3.5. Approve or Reject Worker Profile
+app.post("/api/workers/approve", async (req, res) => {
   const { workerId, isApproved } = req.body;
   if (!workerId) {
     return res.status(400).json({ error: "workerId is required" });
@@ -1346,11 +982,12 @@ app.post("/api/workers/approve", authenticateToken, requireRole(["project_leader
     saveState(state);
     
     // Explicitly update users table in database if connected
-    if (DatabaseManager.getInstance().isConnected()) {
+    if (isDbConnected()) {
+      const pool = getPool();
       try {
-        await workerRepository.approveWorker(workerId, isApproved);
-      } catch (e: any) {
-        console.error("Error updating user approval status in database:", e);
+        await pool.query("UPDATE users SET is_approved = ? WHERE id = ?", [isApproved ? 1 : 0, workerId]);
+      } catch (e) {
+        console.error("Error updating user approval status in MySQL:", e);
         return res.status(500).json({ error: "Error al actualizar estado en la base de datos." });
       }
     }
@@ -2578,13 +2215,8 @@ app.get("/api/saas/plan", (req, res) => {
 });
 
 // Developer Project Hub Endpoint: Secure single-project assignment lookup
-app.get("/api/worker/my-project", authenticateToken, (req: any, res) => {
-  // Enforce server-side user identity for developers to prevent impersonation
-  let workerId = req.user.id;
-  if (req.user.role === "project_leader" || req.user.role === "leader") {
-    workerId = (req.query.workerId as string || req.headers["x-worker-id"] as string || req.user.id).trim();
-  }
-
+app.get("/api/worker/my-project", (req, res) => {
+  const workerId = (req.query.workerId as string || req.headers["x-worker-id"] as string || "").trim();
   const state = loadState();
 
   if (!workerId) {
@@ -2842,39 +2474,37 @@ const io = new SocketIOServer(httpServer, {
   },
 });
 
-// Explicit API 404 handler (ensures API never falls through to SPA index.html)
-app.all("/api/*", (req, res) => {
-  res.status(404).json({
-    success: false,
-    error: `Ruta API no encontrada: ${req.method} ${req.originalUrl}`
-  });
-});
-
 // Setup Vite & App Server routing
 async function startServer() {
-  console.log("==========================================================");
-  console.log(" 🚀 INICIANDO DEVWORKSPACE AUTOMATOR (Dual-Target Server)");
-  console.log(` 📍 Modo: ${process.env.NODE_ENV === "production" ? "PRODUCCIÓN (Web/Desktop Bundle)" : "DESARROLLO (Vite Middleware)"}`);
-  console.log(` 🌐 Puerto solicitado: ${PORT}`);
-  console.log("==========================================================");
-
-  // ----------------------------------------------------------------------
-  // FASE 1: ARRANQUE MÍNIMO INMEDIATO (HTTP Server, API, Frontend, Auth)
-  // ----------------------------------------------------------------------
+  // Initialize modular Database and schemas
   try {
+    // Load the state first to retrieve any saved dbProvider settings
     const seedState = loadState();
     globalState = seedState;
 
-    // Initialize Database with local fallback guarantees (non-blocking)
-    await DatabaseManager.getInstance().init(seedState.config).catch((err) => {
-      console.warn("[DatabaseManager] Inicialización en modo fallback local:", err.message);
-    });
-  } catch (err: any) {
-    console.error("[DatabaseManager] Error cargando estado inicial, usando fallback seguro:", err?.message);
+    await initDb(seedState.config);
+    if (isDbConnected()) {
+      const dbState = await loadStateFromMysql();
+      if (dbState) {
+        console.log("[DB] Loaded initial state from MySQL successfully.");
+        globalState = dbState;
+        // Keep local JSON in sync with MySQL state
+        fs.writeFileSync(DB_FILE, JSON.stringify(globalState, null, 2), "utf-8");
+      } else {
+        console.log("[DB] MySQL database is empty. Seeding from local file...");
+        await syncStateToMysql(seedState);
+      }
+    } else {
+      console.log("[DB] Database is using local JSON sandbox or DB is not connected.");
+    }
+  } catch (err) {
+    console.error("[DB] Initial DB setup failed:", err);
     globalState = loadState();
   }
 
-  // Vite development middleware or production static build serving
+  // Initialize Slack service with Socket.io
+  await initSlackService(io);
+
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -2885,73 +2515,12 @@ async function startServer() {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
     app.get("*", (req, res) => {
-      // Ensure API routes never return index.html
-      if (req.path.startsWith("/api")) {
-        return res.status(404).json({ success: false, error: "API endpoint not found" });
-      }
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
-  let retries = 0;
-  const maxRetries = 5;
-
-  httpServer.on("error", (err: any) => {
-    if (err.code === "EADDRINUSE" && retries < maxRetries) {
-      retries++;
-      console.warn(`[DevWorkspace Automator] Puerto ${PORT} en uso, reintentando en 1s (${retries}/${maxRetries})...`);
-      setTimeout(() => {
-        try {
-          httpServer.close();
-        } catch (_) {}
-        httpServer.listen(PORT, "0.0.0.0");
-      }, 1000);
-    } else {
-      console.error("[DevWorkspace Automator] Error en servidor HTTP:", err);
-      process.exit(1);
-    }
-  });
-
-  const shutdown = () => {
-    console.log("[DevWorkspace Automator] Apagando servidor de forma segura...");
-    httpServer.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 1500);
-  };
-
-  process.on("SIGTERM", shutdown);
-  process.on("SIGINT", shutdown);
-
-  httpServer.listen(PORT, "0.0.0.0", async () => {
-    const activeAddress = httpServer.address();
-    const actualPort = typeof activeAddress === "object" && activeAddress ? activeAddress.port : PORT;
-    console.log(`[DevWorkspace Automator] Servidor activo y escuchando en http://0.0.0.0:${actualPort}`);
-
-    // Persist active server metadata for Desktop Shell / Electron / CLI discovery
-    try {
-      const activeConfigPath = path.join(process.cwd(), "active-server-config.json");
-      fs.writeFileSync(activeConfigPath, JSON.stringify({
-        port: actualPort,
-        pid: process.pid,
-        startedAt: new Date().toISOString(),
-        apiUrl: `http://127.0.0.1:${actualPort}`
-      }, null, 2));
-    } catch (_) {}
-
-    // ----------------------------------------------------------------------
-    // FASE 2: INICIALIZACIÓN ASÍNCRONA DE SERVICIOS SECUNDARIOS
-    // (Slack Socket Mode, Gemini AI connection, etc.)
-    // NINGÚN FALLO AQUÍ BLOQUEA EL SERVIDOR NI EL ACCESO AL LOGIN
-    // ----------------------------------------------------------------------
-    setTimeout(async () => {
-      try {
-        console.log("[DevWorkspace Automator] Inicializando servicios secundarios en segundo plano...");
-        await initSlackService(io).catch(err => {
-          console.log("[Slack Service] Socket Mode no iniciado (credenciales pendientes o modo offline):", err.message);
-        });
-      } catch (e: any) {
-        console.warn("[Servicios Secundarios] Inicialización en modo offline/fallback:", e.message);
-      }
-    }, 100);
+  httpServer.listen(PORT, "0.0.0.0", () => {
+    console.log(`[DevWorkspace Automator] Server running on http://localhost:${PORT}`);
   });
 }
 
